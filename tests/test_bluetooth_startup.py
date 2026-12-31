@@ -27,7 +27,7 @@ def test_recover_during_startup_without_restarting_carplay(daemon, monkeypatch, 
     first, second = adapter(":1.1"), adapter()
     failure = DBusError("org.bluez.Error.Failed", "Failed")
     if stage == "power":
-        first.set_adapter.side_effect = failure
+        first.ensure_powered.side_effect = failure
     else:
         first.register_agent.side_effect = failure
     connect = AsyncMock(side_effect=[first, second])
@@ -60,8 +60,9 @@ def test_recover_during_startup_without_restarting_carplay(daemon, monkeypatch, 
     second.bus.disconnect.assert_not_called()
     assert daemon._bz is second and daemon._bluez_owner == ":1.2"
     assert daemon.gate.known == "AA:BB:CC:DD:EE:FF"
+    second.ensure_powered.assert_awaited_once()
     second.set_adapter.assert_has_awaits([
-        call("Powered", "b", True), call("Alias", "s", "Garage"),
+        call("Alias", "s", "Garage"),
         call("DiscoverableTimeout", "u", 0), call("PairableTimeout", "u", 0),
     ])
     second.register_agent.assert_awaited_once_with(daemon.cfg["BT_AGENT"], daemon.gate)
@@ -72,14 +73,14 @@ def test_recover_during_startup_without_restarting_carplay(daemon, monkeypatch, 
 def test_repeated_failure_falls_back_to_systemd(daemon, monkeypatch, caplog):
     attempts = [adapter() for _ in range(3)]
     for bz in attempts:
-        bz.set_adapter.side_effect = DBusError("org.bluez.Error.NotReady", "Not ready")
+        bz.ensure_powered.side_effect = DBusError("org.bluez.Error.NotReady", "Not ready")
     monkeypatch.setattr(auto.Bluez, "connect", AsyncMock(side_effect=attempts))
     sleep = AsyncMock()
     monkeypatch.setattr(asyncio, "sleep", sleep)
     with pytest.raises(DBusError, match="Not ready"):
         asyncio.run(daemon._start_bluetooth())
     assert sleep.await_args_list == [call(1), call(2)]
-    assert "set Powered failed (org.bluez.Error.NotReady)" in caplog.text
+    assert "power on adapter failed (org.bluez.Error.NotReady)" in caplog.text
     for bz in attempts:
         bz.bus.disconnect.assert_called_once()
         bz.register_agent.assert_not_awaited()
@@ -132,3 +133,80 @@ def test_connection_cancelled_before_hello_closes_socket(monkeypatch):
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(auto.Bluez.connect())
     bus.disconnect.assert_called_once()
+
+
+def controller(powered, state=None):
+    from dbus_next import Variant
+
+    props = {"Powered": Variant("b", powered)}
+    if state:
+        props["PowerState"] = Variant("s", state)
+    return {"/org/bluez/hci0": {"org.bluez.Adapter1": props}}
+
+
+@pytest.fixture
+def radio(tmp_path, monkeypatch):
+    monkeypatch.setattr(auto, "RFKILL", tmp_path)
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+    bz = auto.Bluez(Mock(), "hci0")
+    bz.objects = AsyncMock()
+    bz.set_adapter = AsyncMock()
+    return bz
+
+
+def test_already_powered_skips_sleep_and_write(radio):
+    radio.objects.return_value = controller(True)
+    asyncio.run(radio.ensure_powered())
+    radio.set_adapter.assert_not_awaited()
+    asyncio.sleep.assert_not_awaited()
+
+
+def test_automatic_power_on_during_boot(radio):
+    radio.objects.side_effect = ([controller(False, "off-blocked")] * 5 +
+                                 [controller(False, "off-enabling")] * 4 + [controller(True, "on")])
+    asyncio.run(radio.ensure_powered())
+    radio.set_adapter.assert_not_awaited()
+    assert asyncio.sleep.await_count == 9
+
+
+@pytest.mark.parametrize("flag", ["soft", "hard"])
+def test_older_bluez_waits_for_rfkill_and_checks_power_after_write(radio, flag):
+    for number in (0, 1):
+        path = auto.RFKILL / f"rfkill{number}"
+        path.mkdir()
+        (path / "name").write_text(f"hci{number}\n")
+        (path / "soft").write_text("0")
+        (path / flag).write_text("1")
+    blocked = auto.RFKILL / "rfkill0" / flag
+
+    async def tick(delay):
+        if asyncio.sleep.await_count == 8:
+            radio.set_adapter.assert_not_awaited()
+            blocked.write_text("0")
+
+    asyncio.sleep.side_effect = tick
+    radio.objects.side_effect = [controller(False)] * 10 + [controller(True)]
+    asyncio.run(radio.ensure_powered())
+    radio.set_adapter.assert_awaited_once_with("Powered", "b", True)
+    assert radio.objects.await_count == 11
+
+
+@pytest.mark.parametrize("state,writes", [("off-blocked", 0), ("off-enabling", 0), (None, 1)])
+def test_stalled_power_on_is_bounded(radio, state, writes):
+    radio.objects.return_value = controller(False, state)
+    with pytest.raises(TimeoutError):
+        asyncio.run(radio.ensure_powered())
+    assert radio.set_adapter.await_count == writes
+
+
+def test_controller_lost_mid_setup(radio):
+    radio.objects.side_effect = [controller(True, "on-disabling"), {}]
+    with pytest.raises(ConnectionError):
+        asyncio.run(radio.ensure_powered())
+    radio.set_adapter.assert_not_awaited()
+
+
+def test_autoenable_with_only_powered_property(radio):
+    radio.objects.side_effect = [controller(False)] * 6 + [controller(True)]
+    asyncio.run(radio.ensure_powered())
+    radio.set_adapter.assert_not_awaited()

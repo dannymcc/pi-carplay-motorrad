@@ -26,6 +26,7 @@ from . import bt, thermal, wifi
 
 log = logging.getLogger("tftpush.auto")
 
+RFKILL = Path("/sys/class/rfkill")
 AGENT_PATH = "/tftpush/agent"
 ADDR_RE = re.compile(r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$")
 DEFAULTS = {
@@ -337,6 +338,42 @@ class Bluez:
                     raise
                 log.info("waiting for bluetoothd: %s", exc)
             await asyncio.sleep(3)
+
+    def _blocked(self) -> bool:
+        # bootconf unblocks radios in parallel with CarPlay startup. Older BlueZ
+        # versions do not expose the optional Adapter1.PowerState property.
+        for radio in RFKILL.glob("rfkill*"):
+            try:
+                if (radio / "name").read_text().strip() == self.hci:
+                    return any((radio / flag).read_text().strip() == "1" for flag in ("soft", "hard"))
+            except OSError:
+                continue
+        return False
+
+    async def ensure_powered(self) -> None:
+        """Let BlueZ AutoEnable finish before attempting a manual power-on."""
+        # _start_bluetooth bounds the entire setup, including slow D-Bus calls.
+        # An adapter that is already on needs neither a sleep nor a write.
+        requested = False
+        # Allow up to three seconds for bootconf and AutoEnable, then up to
+        # two more for a blocked or transitioning controller to settle.
+        poll = 0.5
+        for tick in range(11):
+            adapter = (await self.objects()).get(self.adapter_path, {}).get("org.bluez.Adapter1")
+            if not adapter or "Powered" not in adapter:
+                raise ConnectionError("Bluetooth adapter disappeared")
+            state = adapter.get("PowerState")
+            state = state.value if state else None
+            busy = state in ("off-enabling", "on-disabling", "off-blocked")
+            if adapter["Powered"].value and not busy:
+                return
+            if tick * poll >= 5:
+                raise TimeoutError("Bluetooth adapter did not power on")
+            if not requested and tick * poll >= 3 and not busy and not self._blocked():
+                await self.set_adapter("Powered", "b", True)
+                requested = True
+                continue  # verify the resulting state before configuring pairing
+            await asyncio.sleep(poll)
 
     async def set(self, path: str, iface: str, prop: str, signature: str, value) -> None:
         from dbus_next import Variant
@@ -752,8 +789,10 @@ class Daemon:
                     owner = await bz.owner()
                     if not owner:
                         raise ConnectionError("bluetoothd stopped")
+                    step = "power on adapter"
+                    await bz.ensure_powered()
                     for prop, signature, value in (
-                        ("Powered", "b", True), ("Alias", "s", self.cfg["BT_NAME"]),
+                        ("Alias", "s", self.cfg["BT_NAME"]),
                         ("DiscoverableTimeout", "u", 0), ("PairableTimeout", "u", 0),
                     ):
                         step = f"set {prop}"
