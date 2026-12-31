@@ -79,9 +79,9 @@ asks you first, on the bike's screen). The bike itself doesn't need it.
 
 ### Optional settings page on home Wi-Fi
 
-![Pi CarPlay dashboard with map, audio, Bluetooth and system settings alongside recent errors](docs/home-dashboard.png)
+![Pi CarPlay dashboard with settings, device health and recent errors](docs/home-dashboard.png)
 
-*The dashboard shows sample warnings and errors in this screenshot.*
+*The screenshot uses sample readings and log messages.*
 
 Before ejecting the card, set `WEB_PASSWORD=` in `bmw-carplay.txt` to a unique password
 of 12–128 printable ASCII characters. Add the line if it's missing. Leave it blank to
@@ -107,7 +107,15 @@ has the right date and time before choosing **Sync now**. The Pi uses the browse
 at confirmation without a reboot. Its time zone and automatic network time settings stay
 unchanged. The usual battery clock save policy still applies.
 
-Refresh the error list to see the latest warnings and errors without losing edits.
+**Device health** shows the service and restart count, Bluetooth, Carlinkit USB detection,
+iPhone and TFT status, network time, CPU temperature, voltage warnings, uptime and build.
+The iPhone and TFT readings reflect the last state reported in the current service run.
+Missing readings show **Unknown**. Refresh the panel for a new snapshot. It does not
+scan for devices or continuously poll the Pi.
+
+**Download report** saves those readings as a text file on your phone or computer.
+It excludes settings, device addresses and raw logs. You can refresh **Recent errors**
+separately without losing edits.
 Network credentials and advanced settings stay in the text file.
 
 ## Step 5: Put the box together

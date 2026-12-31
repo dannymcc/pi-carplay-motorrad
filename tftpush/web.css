@@ -18,7 +18,7 @@ header {
   background: #1a0b33 url(/sunset.jpg) center / 100% 100% no-repeat;
   border-bottom: 1px solid #e542ab;
 }
-header .wrap, .status, h2, .actions, summary, #refresh { display: flex; align-items: center }
+header .wrap, .status, h2, .actions, summary, h2 button { display: flex; align-items: center }
 header .wrap { min-height: clamp(100px, 11vw, 152px); justify-content: space-between }
 h1 { line-height: 0 }
 h1 img { width: clamp(196px, 23vw, 304px); margin-left: -4% }
@@ -26,7 +26,7 @@ h1 img { width: clamp(196px, 23vw, 304px); margin-left: -4% }
 .status svg { color: var(--cyan); width: 20px }
 #version { padding-left: 12px; border-left: 1px solid #614568; color: var(--muted) }
 main { display: grid; grid-template-columns: 1.45fr 1fr; align-items: start; gap: 24px; padding: 30px 0 50px }
-form, aside { min-width: 0; background: var(--paper); border: 1px solid var(--border); border-radius: 18px; padding: 26px 28px; box-shadow: 0 8px 32px #03000a33 }
+form, main section { min-width: 0; background: var(--paper); border: 1px solid var(--border); border-radius: 18px; padding: 26px 28px; box-shadow: 0 8px 32px #03000a33 }
 h2 { gap: 12px; font-size: 23px; letter-spacing: -.6px; line-height: 36px }
 h2 > svg { color: var(--pink); width: 26px; height: 26px }
 fieldset { padding: 0; border: none; min-width: 0 }
@@ -64,10 +64,24 @@ dialog .actions { justify-content: flex-end }
 button[type=submit] { flex: none; font-weight: 750; color: #27102b; border: none; padding: 13px 22px; background: linear-gradient(#ffea74,#ffbb46) }
 button:disabled { cursor: default; opacity: .62 }
 button:enabled:hover, summary:hover { filter: brightness(1.25) }
-#refresh { margin-left: auto; padding: 7px; color: var(--cyan); background: transparent }
-#refresh svg { width: 20px; height: 20px }
+h2 button { margin-left: auto; padding: 7px; color: var(--cyan); background: transparent }
+h2 button svg { width: 20px; height: 20px }
 .caption { margin: 5px 0 20px }
-#events { max-height: 520px; overflow: auto; scrollbar-width: thin }
+section[aria-labelledby="errors-title"] { grid-column: 1/-1 }
+#health { margin: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px }
+#health > div { border-top: 1px solid var(--border); padding: 9px 0 10px }
+#health dt { font-size: 13px }
+#health dd { font-weight: 650; font-size: 15px; overflow-wrap: anywhere }
+#health [data-tone]::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin: 0 7px 1px 0; background: var(--muted) }
+#health [data-tone=ok]::before { background: var(--cyan) }
+#health [data-tone=warn]::before { background: var(--yellow) }
+#health [data-tone=bad]::before { background: var(--pink) }
+#health-note { margin-bottom: 14px; font-size: 13px }
+.report, #download { display: flex; align-items: center; gap: 8px }
+.report { flex-wrap: wrap; justify-content: space-between; border-top: 1px solid var(--border); padding-top: 14px; color: var(--muted); font-size: 13px }
+#download { font-weight: 650; color: var(--cyan); padding: 8px 10px; font-size: 14px }
+#download svg { width: 17px; height: 17px }
+#events { max-height: 360px; overflow: auto; scrollbar-width: thin }
 article { padding: 17px 0; overflow-wrap: anywhere }
 article:last-child { padding-bottom: 0 }
 article b { text-transform: uppercase; letter-spacing: 1px; font-size: 12px; color: var(--pink) }
@@ -76,6 +90,15 @@ time { float: right; font-variant-numeric: tabular-nums; font-size: 13px }
 article p { margin-top: 6px; font-size: 15px; color: #f3ecfa }
 .empty { text-align: center; padding: 32px 0; border-top: 1px solid var(--border) }
 .empty:before { content: "✓"; display: block; margin: 0 auto 12px; border-radius: 50%; border: 2px solid; width: 40px; line-height: 40px; font-size: 24px; color: var(--cyan) }
+@media(min-width: 851px) {
+  main { align-items: stretch }
+  section[aria-labelledby="health-title"] { display: flex; flex-direction: column }
+  #health { margin-bottom: auto }
+  .caption { margin-bottom: 14px }
+  article { display: grid; grid-template-columns: 92px 1fr auto; align-items: baseline; gap: 14px; padding: 13px 0 }
+  article p { margin: 0 }
+  article time { grid-column: 3; grid-row: 1 }
+}
 @media(max-width: 850px) {
   main { grid-template-columns: 1fr; gap: 18px; max-width: 630px; padding-top: 18px }
   header .wrap { min-height: 96px }
@@ -88,7 +111,7 @@ article p { margin-top: 6px; font-size: 15px; color: #f3ecfa }
   .status { font-size: 12px; padding: 4px 10px; gap: 6px }
   .network { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
   #version { padding: 0; border: 0 }
-  form, aside { padding: 18px 16px; border-radius: 14px }
+  form, main section { padding: 18px 16px; border-radius: 14px }
   h2 { font-size: 21px }
   .grid { gap: 15px 10px }
   label { font-size: 13px }
@@ -98,4 +121,9 @@ article p { margin-top: 6px; font-size: 15px; color: #f3ecfa }
   #sync-time, #reboot { flex: 1; padding: 12px 6px; justify-content: center; font-size: 14px }
   details .grid { grid-template-columns: 1fr }
 }
-@media(max-width: 365px) { .grid, dl { grid-template-columns: 1fr } }
+@media(max-width: 365px) {
+  .grid, dialog dl { grid-template-columns: 1fr }
+  #health { gap: 0 10px }
+  #health dt { font-size: 12px }
+  #health dd { font-size: 13px }
+}

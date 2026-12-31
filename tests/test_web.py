@@ -153,7 +153,7 @@ def client(tmp_path, monkeypatch):
 
 
 def test_authenticated_page_and_network_change(client, monkeypatch):
-    for resource in ["/", "/api", "/clock", "/errors", "/web.js", "/web.css", "/logo.png", "/sunset.jpg", "/mobile.jpg"]:
+    for resource in ["/", "/api", "/clock", "/health", "/errors", "/web.js", "/web.css", "/logo.png", "/sunset.jpg", "/mobile.jpg"]:
         assert client(resource, Authorization="")[0] == 401
         status, content = client(resource)
         assert status == 200 and content
@@ -227,6 +227,7 @@ def test_web_in_update_package(tmp_path):
         for suffix in ["html", "css", "js", "py"]:
             asset = f"tftpush/web.{suffix}"
             assert pkg.extractfile(f"./app/{asset}").read() == (root / asset).read_bytes()
+        assert pkg.extractfile("./app/tftpush/web_health.py").read() == (root / "tftpush/web_health.py").read_bytes()
         units = "./rootfs/etc/systemd/system/"
         assert b"CAP_SYS_TIME" not in pkg.extractfile(units + "tftpush-web.service").read()
         helper = pkg.extractfile(units + "tftpush-clock@.service").read()
@@ -381,6 +382,7 @@ def test_web_requests_during_carplay_video_and_keys(client):
         assert client("/reboot", data)[0] == 409
         assert client("/clock", clock_data(client))[0] == 409
         assert client("/errors")[0] == 200
+        assert client("/health")[0] == 200
         assert client("/api", {"revision": data["revision"], "changes": {"ZOOM": "large"}})[0] == 200
         assert json.loads(client()[1])["settings"]["ZOOM"] == "large"
 
@@ -408,4 +410,20 @@ def test_web_requests_during_carplay_video_and_keys(client):
             tft.close()
 
     asyncio.run(asyncio.wait_for(run(), 20))
-    assert all(call.args[0] == "journalctl" for call in web.command.call_args_list)
+    assert [call.args[:2] for call in web.command.call_args_list] == [
+        ("journalctl", "-r"), ("systemctl", "show"), ("busctl", "--auto-start=no")]
+
+
+def test_health_is_read_only_authenticated_and_cached(client, monkeypatch):
+    snapshot = Mock(return_value={"service": "Running"})
+    monkeypatch.setattr(web.web_health, "snapshot", snapshot)
+    assert client("/health", Authorization="")[0] == 401
+    assert client("/health", Host="wrong-host")[0] == 403
+    assert client("/health", body={})[0] == 403
+    snapshot.assert_not_called()
+    for _ in range(2):
+        assert json.loads(client("/health")[1]) == {"service": "Running"}
+    snapshot.assert_called_once()
+    monkeypatch.setattr(web, "home_address", lambda: None)
+    assert client("/health")[0] == 403
+    assert web.CONFIG.read_text() == CONF

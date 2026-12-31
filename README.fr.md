@@ -84,7 +84,7 @@ sort (il vous le demande d'abord, sur l'écran de la moto). La moto, elle, n'en 
 
 ![Tableau de bord Pi CarPlay avec les réglages de la carte, du son, du Bluetooth et du système et les erreurs récentes](docs/home-dashboard.png)
 
-*Les avertissements et les erreurs de cette capture d’écran sont des exemples.*
+*Les mesures et les messages de cette capture d’écran sont des exemples.*
 
 Avant d’éjecter la carte, renseignez `WEB_PASSWORD=` dans `bmw-carplay.txt`. Ajoutez cette
 ligne si nécessaire. Choisissez un mot de passe unique de 12 à 128 caractères ASCII
@@ -112,7 +112,16 @@ prend l’heure du navigateur au moment de la confirmation, sans redémarrage. S
 horaire, la synchronisation réseau et les règles d’écriture de l’horloge à pile restent
 inchangés.
 
-Actualisez les erreurs sans perdre vos modifications.
+**Device health** affiche l’état du service et ses redémarrages, le Bluetooth, la détection
+USB du Carlinkit, l’iPhone, l’écran TFT, la synchronisation de l’heure, la température
+du processeur, les alertes de tension, la durée de fonctionnement et la version installée.
+Pour l’iPhone et le TFT, le tableau affiche le dernier état signalé depuis le démarrage
+du service. **Unknown** indique une mesure indisponible. Actualisez le panneau à la
+demande. Il ne lance aucune recherche d’appareils et n’interroge pas le Pi en continu.
+
+**Download report** enregistre ces mesures dans un fichier texte sur votre téléphone ou
+ordinateur. Les réglages, les adresses des appareils et les journaux bruts en sont exclus.
+Vous pouvez actualiser **Recent errors** séparément sans perdre vos modifications.
 Les identifiants réseau et les réglages avancés restent dans le fichier texte.
 
 ## Étape 5 : assemblez le boîtier

@@ -193,3 +193,78 @@ async function loadErrors() {
 refresh.addEventListener("click", loadErrors);
 load();
 loadErrors();
+
+const health = document.querySelector("#health");
+const healthNote = document.querySelector("#health-note");
+const refreshHealth = document.querySelector("#refresh-health");
+const download = document.querySelector("#download");
+const restarts = document.querySelector("#restarts");
+let report;
+
+function uptime(seconds) {
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor(seconds / 3600) % 24;
+  const minutes = Math.floor(seconds / 60) % 60;
+  return days ? days + "d " + hours + "h" : hours ? hours + "h " + minutes + "m" : minutes + "m";
+}
+
+function readings(data) {
+  const temp = data.temperature;
+  return [
+    ["CarPlay service", data.service, data.service === "Running" ? "ok" : data.service === "Starting" ? "warn" : "bad"],
+    ["Bluetooth", data.bluetooth, data.bluetooth === "Off" ? "warn" : "ok"],
+    ["Carlinkit USB", data.dongle == null ? null : data.dongle ? "Detected" : "Not detected", data.dongle ? "ok" : "idle"],
+    ["iPhone link", data.phone, data.phone === "Connected" ? "ok" : "idle"],
+    ["TFT session", data.tft, data.tft === "Streaming" ? "ok" : "idle"],
+    ["Network time", data.synced ? "Synced" : "Not synced", data.synced ? "ok" : "warn"],
+    ["CPU temperature", temp == null ? null : temp.toFixed(1) + " °C", temp >= 75 ? "warn" : "ok"],
+    ["Power supply", data.power, data.power === "Normal" ? "ok" : data.power === "Low earlier" ? "warn" : "bad"],
+    ["Uptime", uptime(data.uptime)],
+    ["Build", data.build],
+  ];
+}
+
+async function loadHealth() {
+  refreshHealth.disabled = download.disabled = true;
+  healthNote.textContent = "Checking the Pi…";
+  try {
+    const data = await request("/health");
+    const rows = readings(data);
+    const checked = new Date();
+    health.replaceChildren();
+    for (const [label, value, tone] of rows) {
+      const cell = document.createElement("div");
+      const key = document.createElement("dt");
+      const reading = document.createElement("dd");
+      key.textContent = label;
+      reading.textContent = value ?? "Unknown";
+      if (tone) reading.dataset.tone = value == null ? "idle" : tone;
+      cell.append(key, reading);
+      health.append(cell);
+    }
+    const time = checked.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+    healthNote.textContent = "Checked " + time + " · iPhone and TFT show last reported states.";
+    restarts.textContent = data.restarts == null ? "" : data.restarts + (data.restarts === 1 ? " service restart" : " service restarts");
+    // Export only the displayed readings, never settings, identifiers or raw journal text.
+    report = ["Pi CarPlay v" + data.version, checked.toISOString(),
+              ...rows.map(([name, value]) => name + "  " + (value ?? "Unknown")), restarts.textContent,
+              "iPhone and TFT show the last reported states from this service run."].join("\n");
+    download.disabled = false;
+  } catch {
+    health.replaceChildren();
+    restarts.textContent = "";
+    healthNote.textContent = "Device health unavailable. Check home Wi-Fi and refresh.";
+  } finally {
+    refreshHealth.disabled = false;
+  }
+}
+
+download.addEventListener("click", () => {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([report], {type: "text/plain;charset=utf-8"}));
+  link.download = "pi-carplay-health.txt";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+});
+refreshHealth.addEventListener("click", loadHealth);
+loadHealth();

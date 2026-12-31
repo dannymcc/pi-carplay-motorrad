@@ -20,7 +20,7 @@ import tempfile
 import threading
 import time
 
-from . import __version__, cards, wifi
+from . import __version__, cards, web_health, wifi
 from .auto import Bluez, parse_config
 from .daynight import parse_location
 
@@ -41,8 +41,8 @@ _LOCK = threading.Lock()
 _KEY = secrets.token_bytes(32)
 
 
-def command(*args):
-    return subprocess.check_output(args, text=True, errors="replace", timeout=5,
+def command(*args, timeout=5):
+    return subprocess.check_output(args, text=True, errors="replace", timeout=timeout,
                                    stderr=subprocess.DEVNULL)
 
 
@@ -301,6 +301,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, dict(settings=settings(cfg), version=__version__, revision=revision(raw)))
             if self.path == "/clock":
                 return self.reply(200, {"unix_ms": clock_ms()})
+            if self.path == "/health":
+                return self.reply(200, self.server.health())
             if self.path == "/errors":
                 return self.reply(200, dict(events=recent_errors(cfg)))
             if self.path in ("/sunset.jpg", "/mobile.jpg", "/logo.png"):
@@ -376,10 +378,20 @@ class WebServer(ThreadingHTTPServer):
     def __init__(self, home, context, port=443):
         self.home = home
         self.rebooting = False
+        self._health_lock = threading.Lock()
+        self._health_until = 0.0
         self.context = context
         address = str(home[1].ip)
         super().__init__((address, port), Handler)
         self.host = address + ("" if port == 443 else f":{self.server_port}")
+
+    def health(self):
+        # Coalesce simultaneous refreshes without holding the settings lock.
+        with self._health_lock:
+            if time.monotonic() >= self._health_until:
+                self._health = web_health.snapshot(command)
+                self._health_until = time.monotonic() + 2
+            return self._health
 
     def server_bind(self):
         self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, self.home[0].encode() + b"\0")
