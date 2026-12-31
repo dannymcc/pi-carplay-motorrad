@@ -861,7 +861,9 @@ def test_install_and_boot_comparison(client, monkeypatch):
     playwright = pytest.importorskip("playwright.sync_api")
     sample = dict(date=0, attempts=0, warnings=0, events=[], total=0)
     history = Mock(return_value=[
-        dict(sample, current=True, boot_ms={"Bluetooth checks started": 22100, "CarPlay service started": 19600}),
+        dict(sample, current=True, boot_ms={"Bluetooth checks started": 22100, "CarPlay service started": 19600,
+                                           "Clock check started": 9100, "BlueZ ready": 11300,
+                                           "Clock check finished": 12100, "TFT service launched": 13400}),
         dict(sample, current=False, boot_ms={"Bluetooth checks started": 23100}),
     ])
     monkeypatch.setattr(rides, "snapshot", history)
@@ -892,6 +894,8 @@ def test_install_and_boot_comparison(client, monkeypatch):
         page.tap("#rides > summary")
         page.wait_for_selector("#boot-times")
         assert page.locator("#boot-times tbody tr").all_inner_texts() == [
+            "Clock check started\t9.1 s\t—", "BlueZ ready\t11.3 s\t—",
+            "Clock check finished\t12.1 s\t—", "TFT service launched\t13.4 s\t—",
             "CarPlay service started\t19.6 s\t—", "Bluetooth checks started\t22.1 s\t23.1 s"]
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         with page.expect_download() as download:

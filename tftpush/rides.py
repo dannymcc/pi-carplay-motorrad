@@ -76,6 +76,21 @@ BOOT_STAGES = {
 }
 
 
+# systemd's SD_MESSAGE_UNIT_STARTING / UNIT_STARTED. PID 1 supplies these
+# structured fields even when the human-readable journal is translated.
+STARTING = "7d4958e842da4a758f6c1cdc7b36dcc5"
+STARTED = "39f53479d3a045ac8e11786248231fbf"
+UNIT_STAGES = {
+    "local-fs.target": {STARTED: "Local filesystems mounted"},
+    "tftpush-rtc.service": {STARTING: "Clock check started", STARTED: "Clock check finished"},
+    "sysinit.target": {STARTED: "System initialised"},
+    "bluetooth.service": {STARTING: "BlueZ starting", STARTED: "BlueZ ready"},
+    "tftpush.service": {STARTED: "TFT service launched"},
+    "NetworkManager.service": {STARTED: "NetworkManager started"},
+}
+UNIT_LABELS = {label for stages in UNIT_STAGES.values() for label in stages.values()}
+
+
 def classify(message, kernel):
     """Yield fixed event descriptions with their warning status."""
     if kernel:
@@ -135,6 +150,13 @@ def records(lines):
             continue
         if boot not in boots and len(boots) == KEEP:
             continue
+        if entry.get("_PID") == "1":
+            unit, event = entry.get("UNIT"), entry.get("MESSAGE_ID")
+            if isinstance(unit, str) and isinstance(event, str):
+                label = UNIT_STAGES.get(unit, {}).get(event)
+                if label:
+                    boots.setdefault(boot, []).append((at_ms, stamp, label, False, None, None))
+            continue
         kernel = entry.get("_TRANSPORT") == "kernel"
         key = None if kernel else KEY.fullmatch(message.partition("tftpush.")[2])
         if key:
@@ -154,8 +176,10 @@ def summarize(lines, current):
         phase = invocation = None
         for at_ms, _, label, warning, key, service in reversed(entries):
             at = at_ms // 1000
-            if label in BOOT_STAGES:
+            if label in BOOT_STAGES or label in UNIT_LABELS:
                 ride["boot_ms"].setdefault(label, at_ms)
+                if label in UNIT_LABELS:
+                    continue  # Boot context only. Leave ride events and link state alone.
             if key:
                 # A session entry is the received input. The separate CarPlay
                 # log can repeat the same key or omit it when no phone is paired.
@@ -203,7 +227,10 @@ def snapshot(run):
     try:
         current = BOOT.read_text().strip().replace("-", "")
         lines = run("journalctl", "-r", "-n", "1500", "--no-pager", "--quiet", "-o", "json",
-                    "--output-fields=MESSAGE,_TRANSPORT,_SYSTEMD_INVOCATION_ID", "_SYSTEMD_UNIT=tftpush.service",
+                    "--output-fields=MESSAGE,_TRANSPORT,_SYSTEMD_INVOCATION_ID,_PID,UNIT,MESSAGE_ID",
+                    "_SYSTEMD_UNIT=tftpush.service",
+                    "+", "_PID=1", *("UNIT=" + unit for unit in UNIT_STAGES),
+                    "MESSAGE_ID=" + STARTING, "MESSAGE_ID=" + STARTED,
                     "+", "_TRANSPORT=kernel", "PRIORITY=0", "PRIORITY=1", "PRIORITY=2",
                     "PRIORITY=3", "PRIORITY=4", timeout=2)
     except (OSError, UnicodeError, subprocess.SubprocessError):

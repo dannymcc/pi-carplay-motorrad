@@ -191,7 +191,12 @@ boot dates are estimates from the journal and may be wrong if the clock was off.
 
 **Boot timings** compares the selected boot with the next older boot in the journal.
 Times use the first retained entry for each stage, measured from Linux startup. They
-exclude firmware time and stay valid when the clock syncs. Compare Bluetooth profile
+exclude firmware time and stay valid when the clock syncs. The early rows show when
+Linux mounted local filesystems, checked the battery clock, started BlueZ and launched
+the TFT service. The clock check runs even with `RTC=off`, when it skips probing for
+a module. Stages may overlap, so their durations do not add up to total boot time.
+The interval between **TFT service launched** and **CarPlay service started** includes
+Python startup and application setup. Compare Bluetooth profile
 registration with the start of Bluetooth checks to see how long the daemon waited.
 The first picture sent to the TFT may be a status screen. Phone and bike connection
 times also depend on when those devices become available. Missing stages are omitted

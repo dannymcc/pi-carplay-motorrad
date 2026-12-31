@@ -181,3 +181,57 @@ def test_missing_hardware_does_not_count_as_ready():
     rows = [log(21, "auto WARNING Bluetooth startup: failed"),
             log(20, "carlinkit INFO no Carlinkit dongle on USB")]
     assert rides.summarize(rows, BOOT)[0]["boot_ms"] == {}
+
+
+def unit_log(second, unit, event=rides.STARTED, boot=BOOT, pid="1"):
+    entry = json.loads(log(second, "unrecognised private text", boot))
+    return json.dumps(dict(entry, _PID=pid, UNIT=unit, MESSAGE_ID=event))
+
+
+def test_early_system_stages_are_boot_only_and_keep_first_launch():
+    rows = [unit_log(100, "tftpush.service"),
+            log(21, "auto WARNING session failed: private"),
+            unit_log(20, "NetworkManager.service"),
+            log(19, "auto INFO stage: connecting"),
+            log(18, "carplay INFO CarPlay: zoom private"),
+            unit_log(16, "tftpush.service"),
+            unit_log(15, "tftpush-rtc.service"),
+            unit_log(14, "bluetooth.service"),
+            unit_log(13, "bluetooth.service", rides.STARTING),
+            unit_log(12, "sysinit.target"),
+            unit_log(11, "tftpush-rtc.service", rides.STARTING),
+            unit_log(10, "local-fs.target"),
+            unit_log(8, "tftpush-rtc.service", rides.STARTING, OLD)]
+    current, previous = rides.summarize(rows, BOOT)
+    assert current["boot_ms"] == {
+        "Local filesystems mounted": 10000, "Clock check started": 11000,
+        "System initialised": 12000, "BlueZ starting": 13000, "BlueZ ready": 14000,
+        "Clock check finished": 15000, "TFT service launched": 16000,
+        "CarPlay service started": 18000, "Connecting to TFT": 19000,
+        "NetworkManager started": 20000,
+    }
+    assert previous["boot_ms"] == {"Clock check started": 8000}
+    assert current["total"] == 3 and previous["total"] == 0
+    assert current["links"]["TFT"]["label"] == "TFT session failed during Bluetooth connection"
+    assert "private" not in json.dumps(current)
+
+
+def test_system_events_require_pid_one_known_unit_and_valid_message_id():
+    rows = [unit_log(1, "bluetooth.service", pid="12"),
+            unit_log(2, "private.service"), unit_log(3, "tftpush.service", "failed"),
+            unit_log(4, ["bluetooth.service"]), unit_log(5, "bluetooth.service", [])]
+    assert rides.summarize(rows, BOOT) == []
+
+
+def test_boot_stages_share_the_existing_bounded_journal_read(monkeypatch, tmp_path):
+    boot = tmp_path / "boot"
+    boot.write_text(BOOT)
+    monkeypatch.setattr(rides, "BOOT", boot)
+    run = Mock(return_value=unit_log(14, "bluetooth.service"))
+    assert rides.snapshot(run)[0]["boot_ms"] == {"BlueZ ready": 14000}
+    run.assert_called_once()
+    args = run.call_args.args
+    assert args[:4] == ("journalctl", "-r", "-n", "1500")
+    assert "_PID=1" in args and "UNIT=tftpush-rtc.service" in args
+    assert "MESSAGE_ID=" + rides.STARTING in args and "MESSAGE_ID=" + rides.STARTED in args
+    assert args.count("+") == 2 and "_TRANSPORT=kernel" in args
