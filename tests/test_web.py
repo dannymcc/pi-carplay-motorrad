@@ -430,3 +430,32 @@ def test_health_is_read_only_authenticated_and_cached(client, monkeypatch):
     monkeypatch.setattr(web, "home_address", lambda: None)
     assert client("/health")[0] == 403
     assert web.CONFIG.read_text() == CONF
+
+
+def test_parallel_page_load_rechecks_home_without_overlapping_nmcli(client, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    import time
+
+    network = web.home_address
+    busy = threading.Lock()
+
+    def limited_network():
+        # Simulate a Pi unable to launch another nmcli under the web unit's
+        # task limit. Subsequent requests must still notice a network change.
+        if not busy.acquire(blocking=False):
+            return None
+        try:
+            time.sleep(0.04)
+            return network()
+        finally:
+            busy.release()
+
+    probe = Mock(side_effect=limited_network)
+    monkeypatch.setattr(web, "home_address", probe)
+    urls = ["/web.css", "/web.js", "/health", "/api", "/errors"]
+    with ThreadPoolExecutor(max_workers=len(urls)) as pool:
+        statuses = [reply[0] for reply in pool.map(client, urls)]
+    assert statuses == [200] * len(urls)
+    assert probe.call_count == len(urls)
+    probe.side_effect = lambda: None
+    assert client("/health")[0] == 403

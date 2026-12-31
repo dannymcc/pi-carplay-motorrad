@@ -285,10 +285,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         received_ns = time.monotonic_ns()
         host = self.headers.get("Host", "")
-        if host != self.server.host or home_address() != self.server.home:
-            return self.reply(403, {"error": "Home Wi-Fi required."})
         try:
             with _LOCK:
+                # A browser loads several assets and panels at once. Run one
+                # nmcli check at a time within the web unit's task budget,
+                # and recheck every request even after waiting for a save.
+                if host != self.server.host or home_address() != self.server.home:
+                    return self.reply(403, {"error": "Home Wi-Fi required."})
                 raw = CONFIG.read_bytes()
                 cfg = parse_config(raw.decode("utf-8-sig"))
                 pw = password(cfg)
