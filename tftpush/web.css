@@ -104,6 +104,11 @@ dialog { color: inherit; background: var(--paper); border: 1px solid var(--borde
 dialog::backdrop { background: #060310cf }
 dialog p { margin: 12px 0 20px; color: var(--muted) }
 dialog .actions { justify-content: flex-end }
+#install { margin-bottom: 20px; border-bottom: 1px solid var(--border) }
+#install img { border-radius: 9px }
+#install p { margin: 0 0 14px; font-size: 14px; color: var(--muted) }
+#install strong { color: white }
+#install-app { margin-bottom: 14px; color: var(--cyan); font-weight: 650 }
 #shutdown { display: flex; align-items: center; gap: 10px; color: #ff99bd }
 #confirm, #confirm-shutdown { color: #15071a; background: var(--pink); font-weight: 750 }
 #notice, .caption, #events { color: var(--muted); font-size: 14px }
@@ -124,6 +129,13 @@ section[aria-labelledby="errors-title"], section[aria-labelledby="rides-title"] 
 #ride-picker { flex: 1; min-width: 215px; margin: 0 }
 #ride-detail p { margin-top: 18px; font-weight: 600; font-size: 15px }
 .ride-links { margin: 14px 0; font-size: 14px; line-height: 1.6 }
+#boot-times { border-collapse: collapse; width: 100%; margin-top: 20px; font-size: 14px; font-variant-numeric: tabular-nums }
+#boot-times caption { text-align: left; font-weight: 650; font-size: 16px; margin-bottom: 6px }
+#boot-times th, #boot-times td { padding: 7px 0 7px 10px; border-bottom: 1px solid var(--border); text-align: right }
+#boot-times :is(th,td):first-child { text-align: left; padding-left: 0 }
+#boot-times th, #boot-times td:nth-child(3) { color: var(--muted) }
+#boot-times td:nth-child(2) { color: var(--cyan) }
+#boot-times td:not(:first-child) { white-space: nowrap }
 #ride-detail details { margin-top: 16px }
 #ride-detail summary { font-size: 16px; letter-spacing: normal; padding: 12px 2px }
 #ride-detail details p { margin-top: 0; color: var(--muted); font-size: 14px }

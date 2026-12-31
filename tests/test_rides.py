@@ -147,3 +147,37 @@ def test_phone_connection_failure_is_not_a_bike_wifi_failure():
     assert ride["links"]["TFT"]["label"] == "Bike Wi-Fi joined"
     assert ride["warnings"] == 1 and ride["total"] == 4
     assert "private" not in str(ride)
+
+
+def test_boot_times_are_first_observations_even_after_clock_sync_and_retries():
+    early = json.loads(log(18, "carplay INFO CarPlay: zoom private"))
+    early["__MONOTONIC_TIMESTAMP"] = "18999876"
+    rows = [log(n, "auto INFO stage: connecting") for n in range(200, 100, -1)]
+    rows += [log(67, "session INFO first frame sent", clock=1800000000),
+             log(42, "session INFO first frame sent"),
+             log(40, "session INFO mySPIN session ready"),
+             log(38, "p2p INFO joined group on private"),
+             log(36, "carlinkit INFO dongle: connected"),
+             log(32, "auto INFO stage: connecting"),
+             log(28, "carlinkit INFO dongle: waiting"),
+             log(22, "auto INFO Bluetooth name 'private'"),
+             log(21, "bt INFO advertising private"),
+             log(20, "carlinkit INFO dongle: starting"),
+             json.dumps(early), log(24, "auto INFO Bluetooth name 'private'", OLD)]
+    current, previous = rides.summarize(rows, BOOT)
+    assert current["boot_ms"] == {
+        "CarPlay service started": 18999, "USB dongle starting": 20000,
+        "Bluetooth profile registered": 21000, "Bluetooth checks started": 22000,
+        "USB dongle waiting for phone": 28000, "Connecting to TFT": 32000,
+        "Phone connected to dongle": 36000, "Bike Wi-Fi joined": 38000,
+        "TFT display ready": 40000, "First picture sent to TFT": 42000,
+    }
+    assert current["first"] == 42 and len(current["events"]) == 60
+    assert previous["boot_ms"] == {"Bluetooth checks started": 24000}
+    assert "private" not in str(current)
+
+
+def test_missing_hardware_does_not_count_as_ready():
+    rows = [log(21, "auto WARNING Bluetooth startup: failed"),
+            log(20, "carlinkit INFO no Carlinkit dongle on USB")]
+    assert rides.summarize(rows, BOOT)[0]["boot_ms"] == {}

@@ -572,6 +572,31 @@ download.addEventListener("click", () => downloadText(report, "pi-carplay-health
 refreshHealth.addEventListener("click", loadHealth);
 loadHealth();
 
+const install = document.querySelector("#install");
+const installButton = document.querySelector("#install-app");
+install.hidden = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+let installPrompt;
+window.addEventListener("beforeinstallprompt", event => {
+  if (install.hidden) return;
+  event.preventDefault();
+  installPrompt = event;
+  installButton.hidden = false;
+});
+installButton.addEventListener("click", async () => {
+  const prompt = installPrompt;
+  installPrompt = null;
+  installButton.hidden = true;
+  try {
+    await prompt.prompt();
+  } catch {
+    // The browser may withdraw the offer. Keep the manual steps available.
+  }
+});
+window.addEventListener("appinstalled", () => {
+  installPrompt = null;
+  install.hidden = true;
+});
+
 const rides = document.querySelector("#rides");
 const picker = document.querySelector("#ride-picker");
 const rideNote = document.querySelector("#ride-note");
@@ -586,6 +611,40 @@ function elapsed(seconds) {
     .map(n => String(n).padStart(2, "0")).join(":");
 }
 
+function showBootTimes(ride, previous, lines) {
+  const stages = Object.entries(ride.boot_ms || {}).sort((a, b) => a[1] - b[1]);
+  if (!stages.length) return;
+  const table = document.createElement("table");
+  table.id = "boot-times";
+  const title = "Boot timings · first events since Linux started";
+  table.createCaption().textContent = title;
+  const headings = ["Stage", "Time"];
+  if (previous) headings.push("Earlier boot");
+  const header = table.createTHead().insertRow();
+  for (const text of headings) {
+    const cell = document.createElement("th");
+    cell.scope = "col";
+    cell.textContent = text;
+    header.append(cell);
+  }
+  lines.push("", title, headings.join("  "));
+  const body = table.createTBody();
+  const seconds = ms => ms == null ? "—" : (ms / 1000).toFixed(1) + " s";
+  for (const [label, ms] of stages) {
+    const row = body.insertRow();
+    const values = [label, seconds(ms)];
+    if (previous) values.push(seconds(previous.boot_ms?.[label]));
+    for (const value of values) row.insertCell().textContent = value;
+    lines.push(values.join("  "));
+  }
+  rideDetail.append(table);
+  const note = document.createElement("div");
+  note.className = "caption";
+  note.textContent = "First recorded times only. Logs can be incomplete. The first picture may be a status screen.";
+  rideDetail.append(note);
+  lines.push(note.textContent);
+}
+
 function showRide() {
   const ride = historyRows[picker.selectedIndex];
   const summary = document.createElement("p");
@@ -593,7 +652,7 @@ function showRide() {
   summary.textContent = [first, "Connection attempts " + ride.attempts, "Warnings " + ride.warnings].join(" · ");
   const list = document.createElement("ol");
   const lines = ["Pi CarPlay · " + picker.selectedOptions[0].text, summary.textContent,
-                 "Latest " + ride.events.length + " of " + ride.total + " events, elapsed since power-on"];
+                 "Latest " + ride.events.length + " of " + ride.total + " events, elapsed since Linux boot"];
   for (const event of ride.events) {
     const item = document.createElement("li");
     if (event.warning) item.className = "warning";
@@ -618,6 +677,7 @@ function showRide() {
     lines.push(name + "  " + value.textContent);
   }
   rideDetail.replaceChildren(summary, links);
+  showBootTimes(ride, historyRows[picker.selectedIndex + 1], lines);
   if (ride.last_warning) {
     const warning = document.createElement("p");
     warning.className = "warning";

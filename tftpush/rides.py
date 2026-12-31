@@ -18,7 +18,9 @@ MESSAGES = {
     "bike_shutdown INFO cancelled: link returned": "Shutdown cancelled · link returned",
     "bike_shutdown INFO cancelled:": "Shutdown countdown cancelled",
     "bike_shutdown WARNING shutdown skipped:": "Shutdown skipped · check failed",
-    "auto INFO Bluetooth name ": "Bluetooth ready",
+    "carplay INFO CarPlay: zoom ": "CarPlay service started",
+    "bt INFO advertising ": "Bluetooth profile registered",
+    "auto INFO Bluetooth name ": "Bluetooth checks started",
     "auto WARNING Bluetooth startup:": "Bluetooth setup failed",
     "auto ERROR Bluetooth startup:": "Bluetooth setup failed",
     "auto WARNING the TFT takes the Bluetooth link": "Bluetooth recovery requested",
@@ -62,6 +64,15 @@ STAGES = {
     "credentials": "Exchanging Bluetooth credentials",
     "wifi": "Joining bike Wi-Fi",
     "streaming": "TFT session started",
+}
+
+
+# Independent paths can complete in either order. Keep the first observation
+# of each stage even when later retries push it out of the displayed event list.
+BOOT_STAGES = {
+    "CarPlay service started", "Bluetooth profile registered", "Bluetooth checks started",
+    "USB dongle starting", "USB dongle waiting for phone", "Phone connected to dongle",
+    STAGES["connecting"], "Bike Wi-Fi joined", "TFT display ready", "First picture sent to TFT",
 }
 
 
@@ -115,10 +126,10 @@ def records(lines):
             entry = json.loads(line)
             boot = entry["_BOOT_ID"]
             message = entry["MESSAGE"]
-            at = int(entry["__MONOTONIC_TIMESTAMP"]) // 1_000_000
+            at_ms = int(entry["__MONOTONIC_TIMESTAMP"]) // 1000
             stamp = int(entry["__REALTIME_TIMESTAMP"]) // 1_000_000
             if (not re.fullmatch("[0-9a-f]{32}", boot) or not isinstance(message, str)
-                    or not 0 <= at <= 10**9 or not 0 <= stamp <= 10**10):
+                    or not 0 <= at_ms <= 10**12 or not 0 <= stamp <= 10**10):
                 continue
         except (ValueError, TypeError, KeyError, OverflowError):
             continue
@@ -127,21 +138,24 @@ def records(lines):
         kernel = entry.get("_TRANSPORT") == "kernel"
         key = None if kernel else KEY.fullmatch(message.partition("tftpush.")[2])
         if key:
-            boots.setdefault(boot, []).append((at, stamp, None, False, key.groups(), None))
+            boots.setdefault(boot, []).append((at_ms, stamp, None, False, key.groups(), None))
         for label, warning in classify(message, kernel):
             invocation = entry.get("_SYSTEMD_INVOCATION_ID")
-            boots.setdefault(boot, []).append((at, stamp, label, warning, None, invocation))
+            boots.setdefault(boot, []).append((at_ms, stamp, label, warning, None, invocation))
     return boots
 
 
 def summarize(lines, current):
     result = []
     for boot, entries in records(lines).items():
-        last_at, stamp = entries[0][:2]
-        ride = dict(current=boot == current, date=max(0, stamp - last_at), first=None, warnings=0,
-                    attempts=0, events=[], keys=[], links={}, key_count=0)
+        last_ms, stamp = entries[0][:2]
+        ride = dict(current=boot == current, date=max(0, stamp - last_ms // 1000), first=None, warnings=0,
+                    attempts=0, events=[], keys=[], links={}, boot_ms={}, key_count=0)
         phase = invocation = None
-        for at, _, label, warning, key, service in reversed(entries):
+        for at_ms, _, label, warning, key, service in reversed(entries):
+            at = at_ms // 1000
+            if label in BOOT_STAGES:
+                ride["boot_ms"].setdefault(label, at_ms)
             if key:
                 # A session entry is the received input. The separate CarPlay
                 # log can repeat the same key or omit it when no phone is paired.
@@ -157,7 +171,7 @@ def summarize(lines, current):
                 if phase:
                     label = "TFT session failed during " + phase
                 phase = None
-            elif label in ("TFT session ended", "Bluetooth setup failed", "Bluetooth ready"):
+            elif label in ("TFT session ended", "Bluetooth setup failed", "Bluetooth checks started"):
                 phase = None
             elif label in TFT_PHASES:
                 phase = TFT_PHASES[label]

@@ -831,3 +831,76 @@ def test_bike_shutdown_settings_are_opt_in_and_validated(client):
     cfg = web.parse_config(web.CONFIG.read_text())
     assert web.bike_shutdown.policy(cfg) == ("monitor", 20)
     assert web.password(cfg) == SECRET
+
+
+def test_app_metadata_requires_home_login(client, monkeypatch):
+    import io
+    from PIL import Image
+
+    paths = ["/app.webmanifest", "/icon-180.png", "/icon-192.png", "/icon-512.png"]
+    for path in paths:
+        assert client(path, Authorization="")[0] == 401
+        assert client(path, Host="other")[0] == 403
+    manifest = json.loads(client(paths[0])[1])
+    assert manifest["start_url"] == manifest["scope"] == manifest["id"] == "/"
+    assert manifest["display"] == "standalone"
+    assert [icon["src"] for icon in manifest["icons"]] == paths[2:]
+    for path, size in zip(paths[1:], [180, 192, 512]):
+        with Image.open(io.BytesIO(client(path)[1])) as image:
+            assert image.format == "PNG" and image.size == (size, size)
+    assert client("/icon-4096.png")[0] == 404
+    monkeypatch.setattr(web, "home_address", lambda: None)
+    for path in paths:
+        assert client(path)[0] == 403
+
+
+@pytest.mark.skipif(not os.getenv("TFTPUSH_CHROMIUM"), reason="set TFTPUSH_CHROMIUM for the Playwright test")
+def test_install_and_boot_comparison(client, monkeypatch):
+    from tftpush import rides
+
+    playwright = pytest.importorskip("playwright.sync_api")
+    sample = dict(date=0, attempts=0, warnings=0, events=[], total=0)
+    history = Mock(return_value=[
+        dict(sample, current=True, boot_ms={"Bluetooth checks started": 22100, "CarPlay service started": 19600}),
+        dict(sample, current=False, boot_ms={"Bluetooth checks started": 23100}),
+    ])
+    monkeypatch.setattr(rides, "snapshot", history)
+    with playwright.sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=os.environ["TFTPUSH_CHROMIUM"])
+        page = browser.new_page(ignore_https_errors=True, http_credentials={"username": "pi", "password": SECRET},
+                                viewport={"width": 320, "height": 640}, is_mobile=True, has_touch=True)
+        page.set_default_timeout(5000)
+        page.goto(client.url)
+        cdp = page.context.new_cdp_session(page)
+        manifest = cdp.send("Page.getAppManifest")
+        assert not manifest["errors"] and json.loads(manifest["data"]) == web.MANIFEST
+        page.tap("#tab-system")
+        page.tap("#install summary")
+        assert "Safari" in page.inner_text("#install") and "Chrome" in page.inner_text("#install")
+        assert page.is_hidden("#install-app")
+        page.evaluate("""() => {
+          const offer = new Event("beforeinstallprompt", {cancelable:true});
+          offer.prompt = () => { window.prompted = true; };
+          window.dispatchEvent(offer);
+        }""")
+        assert not page.evaluate("window.prompted")
+        page.tap("#install-app")
+        assert page.evaluate("window.prompted") and page.is_hidden("#install-app")
+        page.evaluate("window.dispatchEvent(new Event('appinstalled'))")
+        assert page.is_hidden("#install")
+        history.assert_not_called()
+        page.tap("#rides > summary")
+        page.wait_for_selector("#boot-times")
+        assert page.locator("#boot-times tbody tr").all_inner_texts() == [
+            "CarPlay service started\t19.6 s\t—", "Bluetooth checks started\t22.1 s\t23.1 s"]
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        with page.expect_download() as download:
+            page.tap("#export-ride")
+        assert "Bluetooth checks started  22.1 s  23.1 s" in download.value.path().read_text()
+        page.select_option("#ride-picker", "1")
+        assert "Earlier boot" not in page.inner_text("#boot-times")
+        page.add_init_script("Object.defineProperty(navigator, 'standalone', {value:true})")
+        page.reload()
+        page.tap("#tab-system")
+        assert page.is_hidden("#install")
+        browser.close()

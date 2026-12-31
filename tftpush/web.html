@@ -5,7 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#10081d">
   <title>Pi CarPlay · Device settings</title>
-  <link rel="icon" href="/logo.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Pi CarPlay">
+  <link rel="manifest" href="/app.webmanifest" crossorigin="use-credentials">
+  <link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
   <link rel="stylesheet" href="/web.css">
   <script defer src="/web.js"></script>
 </head>
@@ -103,6 +108,13 @@
           </label>
           <p class="both caption" id="shutdown-note" role="status"></p>
         </div>
+        <details id="install">
+          <summary><img src="/icon-192.png" width="36" height="36" alt="">Add to Home Screen</summary>
+          <button type="button" id="install-app" hidden>Install Pi CarPlay</button>
+          <p><strong>iPhone</strong> · In Safari, tap Share → Add to Home Screen. Turn on Open as Web App if shown, then tap Add.</p>
+          <p><strong>Android</strong> · In Chrome, open the ⋮ menu and choose Install app or Add to Home screen.</p>
+          <p>Use on home Wi-Fi. Your browser may offer only a shortcut with the Pi’s own certificate. Reserve the Pi’s IP address in your router to keep the link working.</p>
+        </details>
         <h3>Settings backup</h3>
         <div class="transfer">
           <button type="button" id="export-settings">Export settings</button>

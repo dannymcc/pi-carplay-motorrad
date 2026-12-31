@@ -100,6 +100,14 @@ tabs to change settings. Switching tabs keeps your edits. Tap the version badge 
 open the [GitHub releases](https://github.com/macgaver/pi-carplay-motorrad/releases)
 in a new tab. This needs internet access and does not install an update.
 
+To add **Pi CarPlay** to your phone, open **System → Add to Home Screen**.
+On iPhone, use Safari’s Share menu, choose **Add to Home Screen** and enable
+**Open as Web App** if offered. On Android, use the install button when available
+or Chrome’s menu to install or create a shortcut. Some browsers only offer a shortcut
+with the Pi’s self-signed certificate. The icon opens the same home Wi-Fi address and
+may ask you to sign in again. Reserve the address in your router to keep it stable.
+The dashboard needs a live connection and does not cache settings or rides for offline use.
+
 **Save changes** writes to the card and leaves the current session running.
 When parked, disconnect the bike and choose **Reboot Pi**, then **Reboot now** to apply
 the settings. The dashboard blocks reboots if it detects a bike link, a connected
@@ -180,6 +188,15 @@ up to 1,500 recent service and kernel warning records and shows up to 60 events 
 for ten boots. A boot can include multiple rides. Rotation and sudden power loss can
 leave gaps. Refresh after the Pi clock syncs to correct the current boot date. Earlier
 boot dates are estimates from the journal and may be wrong if the clock was off.
+
+**Boot timings** compares the selected boot with the next older boot in the journal.
+Times use the first retained entry for each stage, measured from Linux startup. They
+exclude firmware time and stay valid when the clock syncs. Compare Bluetooth profile
+registration with the start of Bluetooth checks to see how long the daemon waited.
+The first picture sent to the TFT may be a status screen. Phone and bike connection
+times also depend on when those devices become available. Missing stages are omitted
+and a dash means the older boot has no matching record. **Download ride** includes
+the comparison. After a log rotation, the earliest surviving event may be a retry.
 
 The selected boot shows the last recorded events for the TFT, USB and phone, plus the
 last connection warning even after a successful retry. A failed TFT attempt is labelled

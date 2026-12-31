@@ -310,6 +310,28 @@ def recent_errors(cfg):
     return events
 
 
+APP_ICONS = {f"/icon-{size}.png": size for size in (180, 192, 512)}
+MANIFEST = {
+    "name": "Pi CarPlay", "short_name": "Pi CarPlay", "display": "standalone",
+    "id": "/", "start_url": "/", "scope": "/",
+    "theme_color": "#10081d", "background_color": "#10091d",
+    "icons": [{"src": path, "sizes": f"{size}x{size}", "type": "image/png"}
+              for path, size in APP_ICONS.items() if size >= 192],
+}
+
+
+@lru_cache(maxsize=3)
+def app_icon(size):
+    image = cards.backdrop(size, size)
+    mark = cards.wordmark("Pi", size // 2)
+    mark = mark.crop(mark.getbbox())
+    mark.thumbnail((size * 2 // 3, size * 2 // 3))
+    image.paste(mark, ((size - mark.width) // 2, (size - mark.height) // 2), mark)
+    out = io.BytesIO()
+    image.save(out, "PNG")
+    return out.getvalue()
+
+
 @lru_cache(maxsize=3)
 def banner(path):
     out = io.BytesIO()
@@ -454,6 +476,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"rides": history})
             if self.path == "/errors":
                 return self.reply(200, dict(events=recent_errors(cfg)))
+            if self.path == "/app.webmanifest":
+                return self.reply(200, MANIFEST, "application/manifest+json")
+            if self.path in APP_ICONS:
+                return self.reply(200, app_icon(APP_ICONS[self.path]), "image/png")
             if self.path in ("/sunset.jpg", "/mobile.jpg", "/logo.png"):
                 return self.reply(200, banner(self.path), "image/png" if self.path.endswith("png") else "image/jpeg")
             assets = {"/": ("web.html", "text/html"), "/web.css": ("web.css", "text/css"),
