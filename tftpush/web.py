@@ -21,7 +21,7 @@ import tempfile
 import threading
 import time
 
-from . import __version__, backgrounds, bt, cards, web_health, wifi
+from . import __version__, backgrounds, bike_shutdown, bt, cards, web_health, wifi
 from .auto import Bluez, normalise_addr, parse_config
 from .carplay_input import ACTIONS, BINDINGS, overrides
 from .daynight import parse_location
@@ -40,6 +40,8 @@ CHOICES = {
     "CARPLAY_AUDIO": ("on", "off"),
     "PAIRING": ("auto", "always", "off"),
     "AUTO_UPDATE": ("on", "any", "off"),
+    "BIKE_SHUTDOWN": bike_shutdown.MODES,
+    "BIKE_SHUTDOWN_DELAY": bike_shutdown.DELAYS,
     "RTC": ("auto", "off"),
 }
 MAP_FIELDS = {"MAP_" + key: key for key in BINDINGS}

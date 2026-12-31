@@ -72,6 +72,9 @@ details[open] summary:after { transform: rotate(225deg) }
 #reboot-required { margin: 0 0 14px; font-size: 14px; font-weight: 650 }
 .transfer { flex-wrap: wrap }
 .transfer button { flex: auto; font-size: 14px; color: var(--cyan) }
+#shutdown-note { margin: 0 }
+#shutdown-note.warning { color: var(--yellow) }
+#bike-shutdown label { min-width: 0 }
 #transfer-note { margin-top: 10px }
 #confirm-import { color: var(--cyan) }
 #import-summary { font-size: 14px; grid-template-columns: 1fr 1fr; overflow-wrap: anywhere; max-height: 40vh; overflow: auto }

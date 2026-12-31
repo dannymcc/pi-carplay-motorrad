@@ -268,7 +268,25 @@ document.querySelector("#confirm-import").addEventListener("click", () => {
   }
 });
 
+function updateShutdown() {
+  const mode = form.elements.BIKE_SHUTDOWN.value;
+  const delay = form.elements.BIKE_SHUTDOWN_DELAY.value;
+  const note = document.querySelector("#shutdown-note");
+  document.querySelector("#shutdown-delay").hidden = mode === "off";
+  note.className = mode === "auto" ? "both caption warning" : "both caption";
+  if (mode === "monitor") {
+    note.textContent = "After a TFT picture, log when Bluetooth and bike Wi-Fi have been disconnected for " +
+                       delay + " seconds. Check Ride history. The Pi stays on.";
+  } else if (mode === "auto") {
+    note.textContent = "A dropped connection can shut down the Pi while riding. Test Monitor only first. " +
+                       "USB power must last through detection, the delay and shutdown. Cycle power to restart.";
+  } else {
+    note.textContent = "The Pi keeps trying to reconnect. Monitor only lets you test the timing in Ride history.";
+  }
+}
+
 function update() {
+  updateShutdown();
   updateControls();
   updatePin();
   const automatic = form.elements.CARPLAY_NIGHT.value === "auto";

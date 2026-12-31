@@ -115,6 +115,26 @@ les photos et les codes bruts restent sur le Pi. Avec **Import settings**, véri
 les différences puis choisissez **Apply to form**. Indiquez votre position si le mode
 automatique le demande. Choisissez **Save changes** ou rechargez la page pour annuler.
 
+#### Arrêt facultatif après le trajet
+
+Dans **System → After a ride** ou dans `bmw-carplay.txt`, choisissez d’abord
+`BIKE_SHUTDOWN=monitor` et `BIKE_SHUTDOWN_DELAY=15`. Enregistrez et redémarrez.
+Le mode `off` (par défaut) désactive cette fonction. Le mode `monitor` indique dans
+**Ride history** quand le Pi se serait arrêté. Le mode `auto` demande un arrêt
+normal. Coupez puis rétablissez l’alimentation pour redémarrer. Les sauvegardes
+du tableau de bord excluent ces deux options.
+
+Après une session ayant envoyé une image, les deux liaisons avec le TFT
+(Bluetooth et Wi-Fi) doivent être coupées dans les 10 secondes suivant la fin
+du nettoyage de la session. Le délai commence alors (10, 15, 20, 25 ou 30 secondes).
+Une reconnexion, un contrôle impossible ou une mise à jour en cours annule l’arrêt.
+
+**Une perte de liaison peut déclencher l’arrêt même en roulant.** Faites les essais
+à l’arrêt. Vérifiez que la prise USB reste alimentée assez longtemps après la
+coupure du contact pour la détection, le délai et l’arrêt complet du Pi.
+
+#### Horloge et diagnostic
+
 Si l’heure du Pi est incorrecte, à l’arrêt et une fois la moto déconnectée, choisissez
 **Sync time**. Comparez les deux horloges dans le fuseau horaire du navigateur. Vérifiez
 la date et l’heure du téléphone ou de l’ordinateur avant de choisir **Sync now**. Le Pi
@@ -334,6 +354,8 @@ boîtier. Modifiez une ligne, ou ajoutez-la si elle n'y est pas. Les plus utiles
 | `PAIRING` | `auto`, `always`, `off` | Quand le boîtier accepte un nouveau jumelage (`off` une fois votre moto jumelée) |
 | `TFT_ADDR` | adresse Bluetooth | L'écran de votre moto ; vide : appris au premier jumelage |
 | `CARPLAY_STALE` | secondes, `0` | Délai sans nouvelle image avant l'écran « CarPlay picture frozen » (`60` par défaut ; `0` : jamais) |
+| `BIKE_SHUTDOWN` | `off`, `monitor`, `auto` | Arrêt après perte des deux liaisons (désactivé par défaut). |
+| `BIKE_SHUTDOWN_DELAY` | `10`, `15`, `20`, `25`, `30` | Délai en secondes (15 par défaut). |
 | `AUTO_UPDATE` | `on`, `any`, `off` | Mises à jour sur le Wi-Fi maison (`any` : aussi sur un partage de connexion ; `off` : jamais) |
 
 ## Options matérielles

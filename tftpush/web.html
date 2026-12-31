@@ -85,6 +85,24 @@
           </label>
           <label class="both">Frozen picture warning (s)<input name="CARPLAY_STALE" type="number" inputmode="numeric" min="0" max="99999" required></label>
         </div>
+        <h3>After a ride</h3>
+        <div class="grid" id="bike-shutdown">
+          <label>When both bike links drop
+            <select name="BIKE_SHUTDOWN" aria-describedby="shutdown-note">
+              <option value="off">Off</option>
+              <option value="monitor">Monitor only</option>
+              <option value="auto">Shut down Pi</option>
+            </select>
+          </label>
+          <label id="shutdown-delay">Wait before shutdown
+            <select name="BIKE_SHUTDOWN_DELAY">
+              <option value="10">10 seconds</option><option value="15">15 seconds</option>
+              <option value="20">20 seconds</option><option value="25">25 seconds</option>
+              <option value="30">30 seconds</option>
+            </select>
+          </label>
+          <p class="both caption" id="shutdown-note" role="status"></p>
+        </div>
         <h3>Settings backup</h3>
         <div class="transfer">
           <button type="button" id="export-settings">Export settings</button>

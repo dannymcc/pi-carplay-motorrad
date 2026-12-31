@@ -122,6 +122,36 @@ and confirm. As with reboot, the dashboard checks Bluetooth, bike Wi-Fi and upda
 Wait for the Pi to finish shutting down before removing power. Losing the page alone
 does not confirm shutdown. Cycle power to start the Pi again.
 
+#### Optional shutdown after a ride
+
+Choose **System → After a ride** or add these lines to `bmw-carplay.txt` on
+`bootfs`. Save and reboot. Start with a dry run.
+
+```ini
+BIKE_SHUTDOWN=monitor
+BIKE_SHUTDOWN_DELAY=15
+```
+
+- **Off** (`off`, default) keeps reconnecting as usual.
+- **Monitor only** (`monitor`) logs when the Pi would shut down. Check **Ride history**
+  for the countdown and decision. The Pi stays on.
+- **Shut down Pi** (`auto`) requests a normal system shutdown. Cycle power to restart.
+  These two settings stay out of exported backups so importing a file cannot enable shutdown.
+
+The timer runs only after a session has sent a picture and ended. Both the paired TFT’s
+Bluetooth connection and bike Wi-Fi must be down within 10 seconds of session cleanup.
+Choose a delay of 10, 15, 20, 25 or 30 seconds from the first check with both links down.
+A reconnect, failed check or busy updater cancels the action. No timer runs during a ride
+or while waiting for the first connection.
+
+**A lost radio connection can look like switching off the ignition, even while riding.**
+Test while parked. Measure how long your USB socket stays powered after switching off.
+Allow time for the Pi to detect the loss, count down and finish shutting down. The
+actual power window varies by bike and socket. If power drops immediately,
+software alone cannot finish a clean shutdown.
+
+#### Clock and diagnostics
+
 If the Pi’s clock is wrong, choose **Sync time** while parked and disconnected from the
 bike. Compare the two clocks in your browser’s time zone. Check that your phone or computer
 has the right date and time before choosing **Sync now**. The Pi uses the browser’s time
@@ -348,6 +378,8 @@ Change a line, or add it if it isn't there. The most useful ones:
 | `PAIRING` | `auto`, `always`, `off` | When the box accepts a new pairing (`off` once your bike is paired) |
 | `TFT_ADDR` | Bluetooth address | Your bike's screen; empty: learnt from the first pairing |
 | `CARPLAY_STALE` | seconds, `0` | How long without a new picture before the "CarPlay picture frozen" screen (default `60`; `0`: never) |
+| `BIKE_SHUTDOWN` | `off`, `monitor`, `auto` | [Optional shutdown after a ride](#optional-shutdown-after-a-ride). Defaults to off. |
+| `BIKE_SHUTDOWN_DELAY` | `10`, `15`, `20`, `25`, `30` | Seconds with both bike links down. Defaults to 15. |
 | `AUTO_UPDATE` | `on`, `any`, `off` | Updates on the home Wi-Fi (`any`: also on a phone hotspot; `off`: never) |
 
 ## Optional extras

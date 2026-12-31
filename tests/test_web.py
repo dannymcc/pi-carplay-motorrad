@@ -235,7 +235,7 @@ def test_web_in_update_package(tmp_path):
             asset = f"tftpush/web.{suffix}"
             assert pkg.extractfile(f"./app/{asset}").read() == (root / asset).read_bytes()
         assert pkg.extractfile("./app/tftpush/web_health.py").read() == (root / "tftpush/web_health.py").read_bytes()
-        for name in ("backgrounds.py", "rides.py"):
+        for name in ("backgrounds.py", "rides.py", "bike_shutdown.py"):
             assert pkg.extractfile("./app/tftpush/" + name).read() == (root / "tftpush" / name).read_bytes()
         units = "./rootfs/etc/systemd/system/"
         assert b"CAP_SYS_TIME" not in pkg.extractfile(units + "tftpush-web.service").read()
@@ -768,18 +768,35 @@ def test_mobile_wheel_and_settings_transfer(client):
         page.reload()
         page.wait_for_selector("#reboot-required")
         page.tap("#tab-system")
+        assert page.is_hidden("#shutdown-delay")
+        page.select_option("[name=BIKE_SHUTDOWN]", "auto")
+        assert "while riding" in page.inner_text("#shutdown-note")
+        page.select_option("[name=BIKE_SHUTDOWN]", "monitor")
+        page.select_option("[name=BIKE_SHUTDOWN_DELAY]", "20")
+        assert "20 seconds" in page.inner_text("#shutdown-note")
+        page.tap("button[type=submit]")
+        page.wait_for_selector("#notice.saved")
+        page.reload()
+        page.tap("#tab-system")
+        assert page.input_value("[name=BIKE_SHUTDOWN]") == "monitor"
+        assert page.input_value("[name=BIKE_SHUTDOWN_DELAY]") == "20"
         with page.expect_download() as download:
             page.tap("#export-settings")
         data = json.loads(download.value.path().read_text())
         assert data["settings"]["MAP_LEFT"] == "home"
         assert not {"MAP_UP", "BT_NAME", "LOCATION", "TFT_PIN", "WEB_PASSWORD", "WIFI_PASSWORD",
-                    "PAIRING", "PAIRING_WINDOW", "WIFI2_PASSWORD"} & data["settings"].keys()
+                    "BIKE_SHUTDOWN", "BIKE_SHUTDOWN_DELAY", "PAIRING", "PAIRING_WINDOW",
+                    "WIFI2_PASSWORD"} & data["settings"].keys()
 
         def choose(settings):
             contents = json.dumps(dict(data, settings=settings)).encode()
             page.set_input_files("#settings-file", dict(name="settings.json", mimeType="application/json",
                                                        buffer=contents))
 
+        choose({"BIKE_SHUTDOWN": "auto"})
+        page.locator("#transfer-note", has_text="Incompatible").wait_for()
+        assert page.input_value("[name=BIKE_SHUTDOWN]") == "monitor"
+        page.evaluate('document.querySelector("#transfer-note").textContent = ""')
         choose({"ZOOM": "small", "WEB_PASSWORD": "different-password"})
         page.locator("#transfer-note", has_text="Incompatible").wait_for()
         assert page.is_disabled("button[type=submit]")
@@ -801,3 +818,16 @@ def test_mobile_wheel_and_settings_transfer(client):
         assert web.overrides(config["KEYMAP"]) == {"LEFT": "home", "RIGHT_LONG": "playpause", "OK": "next",
                                                    "WHEEL+": "left", "UP": "left", "WHEEL-": "right", "DOWN": "right"}
         browser.close()
+
+
+def test_bike_shutdown_settings_are_opt_in_and_validated(client):
+    data = json.loads(client()[1])
+    assert data["settings"]["BIKE_SHUTDOWN"] == "off"
+    assert data["settings"]["BIKE_SHUTDOWN_DELAY"] == "15"
+    for invalid in ({"BIKE_SHUTDOWN": "yes"}, {"BIKE_SHUTDOWN_DELAY": "0"}, {"BIKE_SHUTDOWN_DELAY": "60"}):
+        assert client(body=dict(revision=data["revision"], changes=invalid))[0] == 400
+    changes = {"BIKE_SHUTDOWN": "monitor", "BIKE_SHUTDOWN_DELAY": "20"}
+    assert client(body=dict(revision=data["revision"], changes=changes))[0] == 200
+    cfg = web.parse_config(web.CONFIG.read_text())
+    assert web.bike_shutdown.policy(cfg) == ("monitor", 20)
+    assert web.password(cfg) == SECRET

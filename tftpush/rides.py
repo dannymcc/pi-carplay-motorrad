@@ -11,6 +11,13 @@ KEY_LIMIT = 24
 
 # Only return fixed labels, counts and times. No raw messages or identifiers.
 MESSAGES = {
+    "bike_shutdown INFO countdown started:": "Bike links lost · shutdown countdown started",
+    "bike_shutdown INFO would shut down": "Monitor only · would shut down now",
+    "bike_shutdown INFO shutdown requested": "Automatic shutdown requested",
+    "bike_shutdown INFO cancelled: update busy": "Shutdown cancelled · update busy",
+    "bike_shutdown INFO cancelled: link returned": "Shutdown cancelled · link returned",
+    "bike_shutdown INFO cancelled:": "Shutdown countdown cancelled",
+    "bike_shutdown WARNING shutdown skipped:": "Shutdown skipped · check failed",
     "auto INFO Bluetooth name ": "Bluetooth ready",
     "auto WARNING Bluetooth startup:": "Bluetooth setup failed",
     "auto ERROR Bluetooth startup:": "Bluetooth setup failed",

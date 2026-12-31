@@ -23,6 +23,15 @@ WEB_PASSWORD=
 # off: never look
 AUTO_UPDATE=on
 
+# --- Optional shutdown after a ride ---
+# off: keep reconnecting. monitor: log only. auto: request a clean shutdown.
+# After a TFT picture, wait for both Bluetooth and bike Wi-Fi to disconnect.
+# This estimates ignition-off. A radio failure while riding can also trigger it.
+# Test monitor first and measure USB power after key-off. Power-cycle to restart.
+BIKE_SHUTDOWN=off
+# Seconds after both links drop: 10, 15, 20, 25 or 30.
+BIKE_SHUTDOWN_DELAY=15
+
 # --- Bluetooth ---
 # The name the bike shows in Settings > Connections > Mobile device.
 BT_NAME=Pi CarPlay
