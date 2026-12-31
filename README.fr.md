@@ -82,6 +82,10 @@ sort (il vous le demande d'abord, sur l'écran de la moto). La moto, elle, n'en 
 
 ### Page de réglages facultative sur le Wi-Fi de la maison
 
+![Tableau de bord Pi CarPlay avec les réglages de la carte, du son, du Bluetooth et du système et les erreurs récentes](docs/home-dashboard.png)
+
+*Les avertissements et les erreurs de cette capture d’écran sont des exemples.*
+
 Avant d’éjecter la carte, renseignez `WEB_PASSWORD=` dans `bmw-carplay.txt`. Ajoutez cette
 ligne si nécessaire. Choisissez un mot de passe unique de 12 à 128 caractères ASCII
 imprimables, différent de ceux du Wi-Fi et du Pi. Laissez la valeur vide pour désactiver

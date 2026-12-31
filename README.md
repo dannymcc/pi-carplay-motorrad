@@ -79,6 +79,10 @@ asks you first, on the bike's screen). The bike itself doesn't need it.
 
 ### Optional settings page on home Wi-Fi
 
+![Pi CarPlay dashboard with map, audio, Bluetooth and system settings alongside recent errors](docs/home-dashboard.png)
+
+*The dashboard shows sample warnings and errors in this screenshot.*
+
 Before ejecting the card, set `WEB_PASSWORD=` in `bmw-carplay.txt` to a unique password
 of 12–128 printable ASCII characters. Add the line if it's missing. Leave it blank to
 disable the page. Use a different password from either Wi-Fi network or the Pi login.
