@@ -9,6 +9,7 @@ from . import __version__, daynight, thermal
 from .carlinkit.protocol import USB_IDS
 
 BUILD = Path("/opt/tftpush/BUILD")
+HWMON = Path("/sys/class/hwmon")
 USB = Path("/sys/bus/usb/devices")
 
 
@@ -88,6 +89,38 @@ def links(run, invocation):
     return phone, tft
 
 
+def voltage_alarm():
+    for sensor in HWMON.glob("hwmon*"):
+        try:
+            if (sensor / "name").read_text().strip() != "rpi_volt":
+                continue
+            alarm = (sensor / "in0_lcrit_alarm").read_text().strip()
+        except (OSError, UnicodeError):
+            continue
+        if alarm in ("0", "1"):
+            return alarm == "1"
+    return None
+
+
+def power_status(run):
+    bits = thermal.sysfs_flags(thermal.THROTTLED_PATH)
+    alarm = None
+    if bits is None:
+        bits = thermal.cached_power()
+        alarm = voltage_alarm()
+    if alarm is True or (alarm is None and bits is not None and bits & 1):
+        return "Low voltage"
+    if bits is not None and bits & 0x10001:
+        return "Low earlier"
+    # rpi_volt clears sticky flags between samples. Recover short dips from
+    # this boot's kernel messages, without exposing raw journal text.
+    pattern = r"^(?:hwmon hwmon[0-9]+: |raspberrypi-firmware soc:firmware: )?Under-?voltage detected!"
+    last = probe(run, "journalctl", "-k", "-b", "--no-pager", "-n", "1", "-o", "cat", "-g", pattern)
+    if re.match(pattern, last):
+        return "Low earlier"
+    return "Normal" if alarm is False or bits is not None else None
+
+
 def snapshot(run):
     unit = probe(run, "systemctl", "show", "tftpush.service", "-p", "ActiveState,InvocationID,NRestarts")
     props = dict(line.split("=", 1) for line in unit.splitlines() if "=" in line)
@@ -99,12 +132,7 @@ def snapshot(run):
     usb = dongle_present()
     if usb is False:
         phone = "No dongle"
-    try:
-        bits = int(thermal.THROTTLED_PATH.read_text().strip(), 16)
-        power = "Low voltage" if bits & 1 else "Low earlier" if bits & (1 << 16) else "Normal"
-    except (OSError, ValueError):
-        power = None
     return dict(version=__version__, service=service, restarts=int(restarts) if re.fullmatch(r"\d{1,9}", restarts) else None,
                 bluetooth=bluetooth(run), dongle=usb, phone=phone, tft=tft,
-                temperature=thermal.read_temp(), power=power, synced=daynight.clock_synced(),
+                temperature=thermal.read_temp(), power=power_status(run), synced=daynight.clock_synced(),
                 uptime=int(time.clock_gettime(time.CLOCK_BOOTTIME)), build=build_id())

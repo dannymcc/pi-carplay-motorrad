@@ -117,6 +117,9 @@ def client(tmp_path, monkeypatch):
     path.write_text(CONF)
     monkeypatch.setattr(web, "CONFIG", path)
     monkeypatch.setattr(web, "command", Mock(return_value=""))
+    monkeypatch.setattr(web.web_health, "HWMON", tmp_path / "hwmon")
+    monkeypatch.setattr(web.web_health.thermal, "POWER_SAMPLE", tmp_path / "power")
+    monkeypatch.setattr(web.web_health.thermal, "THROTTLED_PATH", tmp_path / "firmware")
     monkeypatch.setattr(web.wifi, "SYS_NET", tmp_path / "net")
     web.wifi.SYS_NET.mkdir()
     monkeypatch.setattr(web, "UPDATE_LOCK", tmp_path / "update-lock")
@@ -411,7 +414,7 @@ def test_web_requests_during_carplay_video_and_keys(client):
 
     asyncio.run(asyncio.wait_for(run(), 20))
     assert [call.args[:2] for call in web.command.call_args_list] == [
-        ("journalctl", "-r"), ("systemctl", "show"), ("busctl", "--auto-start=no")]
+        ("journalctl", "-r"), ("systemctl", "show"), ("busctl", "--auto-start=no"), ("journalctl", "-k")]
 
 
 def test_health_is_read_only_authenticated_and_cached(client, monkeypatch):

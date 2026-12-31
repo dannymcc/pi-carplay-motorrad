@@ -109,6 +109,9 @@ unchanged. The usual battery clock save policy still applies.
 
 **Device health** shows the service and restart count, Bluetooth, Carlinkit USB detection,
 iPhone and TFT status, network time, CPU temperature, voltage warnings, uptime and build.
+**Power supply** shows **Low voltage** for a recent active warning and **Low earlier**
+for a dip detected since boot. The Pi reports warnings rather than a voltage in volts.
+Firmware samples refresh every 30 seconds. A short dip may also appear in the kernel log.
 The iPhone and TFT readings reflect the last state reported in the current service run.
 Missing readings show **Unknown**. Refresh the panel for a new snapshot. It does not
 scan for devices or continuously poll the Pi.

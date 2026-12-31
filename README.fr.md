@@ -115,6 +115,10 @@ inchangés.
 **Device health** affiche l’état du service et ses redémarrages, le Bluetooth, la détection
 USB du Carlinkit, l’iPhone, l’écran TFT, la synchronisation de l’heure, la température
 du processeur, les alertes de tension, la durée de fonctionnement et la version installée.
+**Power supply** indique **Low voltage** en cas d’alerte active récente et **Low earlier**
+si une baisse de tension a été détectée depuis le démarrage. Le Pi signale les alertes sans
+donner de valeur en volts. Le micrologiciel est interrogé toutes les 30 secondes. Le
+journal du noyau permet aussi de repérer les baisses de tension brèves.
 Pour l’iPhone et le TFT, le tableau affiche le dernier état signalé depuis le démarrage
 du service. **Unknown** indique une mesure indisponible. Actualisez le panneau à la
 demande. Il ne lance aucune recherche d’appareils et n’interroge pas le Pi en continu.

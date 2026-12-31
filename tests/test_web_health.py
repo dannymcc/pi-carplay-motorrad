@@ -17,6 +17,8 @@ def journal(*messages):
 
 @pytest.fixture
 def pi(tmp_path, monkeypatch):
+    monkeypatch.setattr(health, "HWMON", tmp_path / "hwmon")
+    monkeypatch.setattr(health.thermal, "POWER_SAMPLE", tmp_path / "run" / "power")
     monkeypatch.setattr(health, "BUILD", tmp_path / "BUILD")
     monkeypatch.setattr(health, "USB", tmp_path / "usb")
     monkeypatch.setattr(health.thermal, "THROTTLED_PATH", tmp_path / "voltage")
@@ -35,27 +37,29 @@ def test_connected_snapshot_never_exports_identifiers_or_raw_logs(pi):
                    "carlinkit INFO phone connected to the dongle: private",
                    "carlinkit INFO dongle: connected", "auto INFO stage: streaming",
                    "auto WARNING PIN 123456", "auto INFO Private SSID")
-    run = Mock(side_effect=[UNIT, logs, "b true\nb false\nb true\n"])
+    run = Mock(side_effect=[UNIT, logs, "b true\nb false\nb true\n", ""])
     d = health.snapshot(run)
     assert d["phone"] == "Connected" and d["tft"] == "Streaming" and d["dongle"] is True
     assert d["service"] == "Running" and d["restarts"] == 1 and d["bluetooth"] == "Powered on"
     assert d["build"] == "abc1234" and d["temperature"] == 48.5 and d["synced"]
     assert d["uptime"] >= 0 and d["power"] is None
     assert not any(x in json.dumps(d).lower() for x in ["private", "123456", INVOCATION, "ssid"])
-    unit, log, bt = run.call_args_list
+    unit, log, bt, kernel = run.call_args_list
     assert unit.args[:3] == ("systemctl", "show", "tftpush.service")
     assert "_SYSTEMD_INVOCATION_ID=" + INVOCATION in log.args and "-b" in log.args
+    assert kernel.args[:3] == ("journalctl", "-k", "-b")
     assert bt.args[:3] == ("busctl", "--auto-start=no", "get-property")
     assert all(call.kwargs["timeout"] <= 2 for call in run.call_args_list)
 
 
 @pytest.mark.parametrize("status", ["inactive", "failed", "activating", "invalid"])
 def test_stopped_or_unknown_service_cannot_reuse_a_previous_connection(pi, status):
-    run = Mock(side_effect=[UNIT.replace("=active", "=" + status), "b false\nb false\nb true"])
+    run = Mock(side_effect=[UNIT.replace("=active", "=" + status), "b false\nb false\nb true", ""])
     d = health.snapshot(run)
     assert d["phone"] is d["tft"] is None
     assert d["bluetooth"] == "Off" and d["service"] != "Running"
-    assert not any(call.args[0] == "journalctl" for call in run.call_args_list)
+    journals = [call.args[:3] for call in run.call_args_list if call.args[0] == "journalctl"]
+    assert journals == [("journalctl", "-k", "-b")]  # no stale service history
 
 
 def test_unplug_and_failed_session_replace_earlier_states(pi):
@@ -63,7 +67,7 @@ def test_unplug_and_failed_session_replace_earlier_states(pi):
                    "auto WARNING session failed: unavailable", "carlinkit INFO dongle: waiting")
     assert health.links(Mock(return_value=logs), INVOCATION) == ("Waiting", "Disconnected")
     (pi / "idProduct").write_text("0000")
-    run = Mock(side_effect=[UNIT, journal("carlinkit INFO dongle: connected"), "b true\nb true\nb true"])
+    run = Mock(side_effect=[UNIT, journal("carlinkit INFO dongle: connected"), "b true\nb true\nb true", ""])
     d = health.snapshot(run)
     assert d["dongle"] is False and d["phone"] == "No dongle"
     assert d["bluetooth"] == "Ready to pair"
@@ -81,7 +85,7 @@ def test_unavailable_readings_are_not_reported_as_healthy(pi, monkeypatch):
     health.BUILD.write_text("source  invalid-private-name")
     monkeypatch.setattr(health.thermal, "read_temp", lambda: None)
     monkeypatch.setattr(health.daynight, "clock_synced", lambda: False)
-    run = Mock(side_effect=[OSError(), subprocess.TimeoutExpired("busctl", 1)])
+    run = Mock(side_effect=[OSError(), subprocess.TimeoutExpired("busctl", 1), OSError()])
     d = health.snapshot(run)
     assert all(d[k] is None for k in ("dongle", "service", "phone", "bluetooth", "temperature",
                                      "power", "build", "restarts", "tft"))
@@ -93,3 +97,37 @@ def test_invalid_invocation_never_reads_other_journal_entries():
     assert health.links(run, "not-an-id") == (None, None)
     run.assert_not_called()
     assert health.links(run, INVOCATION) == (None, None)
+
+
+@pytest.mark.parametrize("bits,alarm,expected", [
+    (0, "1", "Low voltage"), (1, "0", "Low earlier"), (0x10000, "0", "Low earlier"),
+    (None, "0", "Normal"), (None, "bad", None), (1, None, "Low voltage"),
+    (0, None, "Normal"), (0x10000, None, "Low earlier"),
+])
+def test_power_without_legacy_sysfs(pi, bits, alarm, expected):
+    health.thermal.publish_power(bits)
+    for index, name in enumerate(["unrelated", "rpi_volt"]):
+        folder = health.HWMON / f"hwmon{index}"
+        folder.mkdir(parents=True)
+        (folder / "name").write_text(name + "\n")
+        if index == 0 or alarm is not None:
+            (folder / "in0_lcrit_alarm").write_text("1" if index == 0 else alarm)
+    assert health.power_status(Mock(return_value="")) == expected
+
+
+@pytest.mark.parametrize("message,expected", [
+    ("hwmon hwmon1: Undervoltage detected!\n", "Low earlier"),
+    ("Under-voltage detected! (0x00050005)", "Low earlier"),
+    ("unrelated: Undervoltage detected!", "Normal"),
+    ("hwmon hwmon1: Voltage normalised", "Normal"),
+])
+def test_current_boot_history_after_flags_cleared(pi, message, expected):
+    health.thermal.publish_power(0)
+    run = Mock(return_value=message)
+    assert health.power_status(run) == expected
+    assert run.call_args.args[:7] == ("journalctl", "-k", "-b", "--no-pager", "-n", "1", "-o")
+
+
+def test_missing_sensors_and_no_journal_are_unknown(pi):
+    assert health.power_status(Mock(side_effect=subprocess.TimeoutExpired("journalctl", 1))) is None
+    assert health.power_status(Mock(return_value="Under-voltage detected!")) == "Low earlier"
