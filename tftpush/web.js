@@ -1,7 +1,7 @@
 "use strict";
 const form = document.querySelector("form");
 const fieldset = form.querySelector("fieldset");
-const saveButton = form.querySelector("button");
+const saveButton = form.querySelector("button[type=submit]");
 const reboot = document.querySelector("#reboot");
 const dialog = document.querySelector("#reboot-dialog");
 const notice = document.querySelector("#notice");
@@ -9,7 +9,7 @@ const refresh = document.querySelector("#refresh");
 const events = document.querySelector("#events");
 const pin = form.elements.TFT_PIN;
 const pinNote = document.querySelector("#pin-note");
-const bluetooth = pin.closest("details");
+const bluetooth = document.querySelector("#bluetooth");
 const display = document.querySelector("#display");
 const art = form.elements.TFT_BACKGROUND;
 const photo = document.querySelector("#photo");
@@ -80,19 +80,104 @@ async function loadPairings() {
   }
 }
 
-for (const section of form.querySelectorAll("details")) {
-  section.addEventListener("toggle", () => {
-    if (!section.open) return;
-    // Older browsers lack support for exclusive details groups.
-    for (const other of form.querySelectorAll("details[open]")) {
-      if (other !== section) other.open = false;
-    }
-    if (section === bluetooth) loadPairings();
-    if (section === display && original) showArt();
+const tabs = [...form.querySelectorAll('[role="tab"]')];
+function selectTab(selected) {
+  for (const tab of tabs) {
+    const active = tab === selected;
+    tab.setAttribute("aria-selected", String(active));
+    tab.tabIndex = active ? 0 : -1;
+    document.getElementById(tab.getAttribute("aria-controls")).hidden = !active;
+  }
+  if (!bluetooth.hidden) loadPairings();
+  if (!display.hidden && original) showArt();
+}
+tabs.forEach((tab, index) => {
+  tab.addEventListener("click", () => selectTab(tab));
+  tab.addEventListener("keydown", e => {
+    const last = tabs.length - 1;
+    const next = {ArrowRight: index === last ? 0 : index + 1, ArrowLeft: index === 0 ? last : index - 1,
+                  Home: 0, End: last}[e.key];
+    if (!Number.isInteger(next)) return;
+    e.preventDefault();
+    tabs[next].focus();
+    selectTab(tabs[next]);
+  });
+});
+
+// Both the form and hand edits use one KEYMAP. Empty fields inherit the
+// device defaults. A file-only command stays untouched until explicitly edited.
+const bindings = document.querySelector("#bindings");
+const pickerControl = document.querySelector("#control-picker");
+const actions = {
+  left: "Previous item", right: "Next item", select: "Select", back: "Back",
+  home: "Home", siri: "Siri", up: "Nudge up", down: "Nudge down",
+  playpause: "Play / pause", play: "Play", pause: "Pause", prev: "Previous track",
+  next: "Next track", accept: "Answer call", reject: "Reject call", none: "No action"
+};
+const buttons = {UP: "Up", DOWN: "Down", LEFT: "Left", RIGHT: "Right", OK: "OK", BACK: "Back"};
+const defaults = {"WHEEL+": "right", "WHEEL-": "left", UP: "right", DOWN: "left",
+                  LEFT: "back", RIGHT: "select", OK: "select", BACK: "back"};
+function binding(key, title) {
+  const label = document.createElement("label");
+  label.textContent = title;
+  const field = document.createElement("select");
+  field.name = "MAP_" + key;
+  field.add(new Option(actions[defaults[key]] || "Default", ""));
+  for (const [value, name] of Object.entries(actions)) {
+    if (value !== defaults[key]) field.add(new Option(name, value));
+  }
+  label.append(field);
+  bindings.append(label);
+}
+binding("WHEEL+", "Clockwise");
+binding("WHEEL-", "Anticlockwise");
+for (const [key, title] of Object.entries(buttons)) {
+  pickerControl.add(new Option(title, key));
+  binding(key, title + " · Tap");
+  binding(key + "_LONG", title + " · Hold");
+}
+function showBindings() {
+  const chosen = pickerControl.value;
+  for (const field of bindings.querySelectorAll("select")) {
+    const key = field.name.slice(4);
+    field.parentElement.hidden = chosen === "WHEEL" ? !key.startsWith("WHEEL") : key !== chosen && key !== chosen + "_LONG";
+  }
+  document.querySelector("#hold-help").hidden = chosen === "WHEEL";
+}
+pickerControl.addEventListener("change", showBindings);
+showBindings();
+const control = key => form.elements["MAP_" + key];
+const action = key => control(key).value || defaults[key];
+const directions = [
+  [document.querySelector("#reverse-wheel"), "WHEEL+", "WHEEL-"],
+  [document.querySelector("#reverse-arrows"), "UP", "DOWN"]
+];
+for (const [toggle, plus, minus] of directions) {
+  toggle.addEventListener("input", () => {
+    control(plus).value = toggle.checked ? "left" : "";
+    control(minus).value = toggle.checked ? "right" : "";
   });
 }
 
+function updateControls() {
+  for (const [toggle, plus, minus] of directions) {
+    toggle.checked = action(plus) === "left" && action(minus) === "right";
+    toggle.indeterminate = !toggle.checked && !(action(plus) === "right" && action(minus) === "left");
+  }
+  for (const key of Object.keys(buttons)) {
+    const tap = action(key);
+    const hold = tap === "back" ? (key === "BACK" ? "home" : control("BACK_LONG").value || "home")
+               : key === "OK" && tap === "select" ? "siri" : "";
+    control(key + "_LONG").options[0].text = actions[hold] ? "Auto · " + actions[hold] : "Default";
+  }
+}
+document.querySelector("#reset-controls").addEventListener("click", () => {
+  for (const field of bindings.querySelectorAll("select")) field.value = "";
+  bindings.dispatchEvent(new Event("input", {bubbles:true}));
+});
+
 function update() {
+  updateControls();
   updatePin();
   const automatic = form.elements.CARPLAY_NIGHT.value === "auto";
   document.querySelector("#location").hidden = !automatic;
@@ -114,29 +199,37 @@ async function load() {
     for (const [key, value] of Object.entries(original)) {
       const field = form.elements[key];
       if (field instanceof HTMLSelectElement && ![...field.options].some(o => o.value === value)) {
-        field.add(new Option(field === pin ? "Saved TFT" : "Custom (" + value + ")", value));
+        if (bindings.contains(field)) {
+          // Explicit file defaults and raw commands can be retained or cleared.
+          const option = new Option(actions[value] || "Custom (file)", value);
+          option.hidden = Boolean(actions[value]);
+          field.add(option);
+        } else {
+          field.add(new Option(field === pin ? "Saved TFT" : "Custom (" + value + ")", value));
+        }
       }
       field.value = value;
     }
     fieldset.disabled = false;
     update();
-    if (bluetooth.open) loadPairings();
-    if (display.open) showArt();
+    if (!bluetooth.hidden) loadPairings();
+    if (!display.hidden) showArt();
   } catch (error) {
     message("Could not load settings. Check your connection and reload.", "error");
   }
 }
 
 form.addEventListener("input", e => {
+  if (e.target === pickerControl) return;
   if (e.target === pin) {
     form.elements.PAIRING.value = pin.value ? "off" : original.TFT_PIN ? "auto" : original.PAIRING;
   }
   update();
   message(saveButton.disabled ? "Settings apply on the next boot." : "Save your changes before rebooting.");
 });
-form.addEventListener("invalid", e => {
-  const section = e.target.closest("details");
-  if (section) section.open = true;
+form.addEventListener("invalid", () => {
+  const panel = form.querySelector("input:invalid,select:invalid")?.closest('[role="tabpanel"]');
+  if (panel && panel.hidden) selectTab(document.getElementById(panel.getAttribute("aria-labelledby")));
 }, true);
 form.addEventListener("submit", async e => {
   e.preventDefault();
@@ -151,9 +244,12 @@ form.addEventListener("submit", async e => {
     });
     revision = data.revision;
     Object.assign(original, edits);
+    for (const option of bindings.querySelectorAll('option[value="custom"]')) {
+      if (!option.selected) option.remove();
+    }
     if (upload) hasPhoto = true;
     resetPhoto();
-    if (display.open) showArt();
+    if (!display.hidden) showArt();
     message("Saved. Reboot the Pi to apply your settings.", "saved");
   } catch (error) {
     message(error.message || "Could not save. Check home Wi-Fi and retry.", "error");

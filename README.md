@@ -95,8 +95,12 @@ fingerprint against the one printed by `sudo tftpush-status` over a trusted SSH 
 The page is available only on the first Wi-Fi profile. When the bike takes over that radio,
 the page closes until home Wi-Fi reconnects.
 
-Change map framing, appearance, audio, Bluetooth, updates, the clock or the frozen picture
-warning. **Save changes** writes to the card and leaves the current session running.
+On a parked bike, connect your phone to the same home Wi-Fi as the Pi. Use the five
+tabs to change settings. Switching tabs keeps your edits. Tap the version badge to
+open the [GitHub releases](https://github.com/macgaver/pi-carplay-motorrad/releases)
+in a new tab. This needs internet access and does not install an update.
+
+**Save changes** writes to the card and leaves the current session running.
 When parked, disconnect the bike and choose **Reboot Pi**, then **Reboot now** to apply
 the settings. The dashboard blocks reboots if it detects a bike link, a connected
 Bluetooth device or an update in progress. Reload the page when home Wi-Fi reconnects.
@@ -125,7 +129,7 @@ for ten boots. A boot can include multiple rides. Rotation and sudden power loss
 leave gaps. Refresh after the Pi clock syncs to correct the current boot date. Earlier
 boot dates are estimates from the journal and may be wrong if the clock was off.
 
-**TFT background** changes the status screens while waiting for CarPlay. Pick Neon
+**Display → TFT background** changes the status screens while waiting for CarPlay. Pick Neon
 sunset, Alpine dawn, Northern lights or Midnight, or choose a JPEG, PNG or WebP file.
 Your browser resizes the photo. Save while disconnected from the bike, then reboot.
 The Pi keeps one re-encoded JPEG up to 512 KiB in the private dashboard directory.
@@ -184,7 +188,7 @@ turns off new pairing. To change bikes, select **No pin**, save and reboot to re
 automatic pairing. Your existing Bluetooth bond stays on the Pi.
 
 The list includes paired BMW and ICC displays and the paired TFT the Pi remembers or
-has configured. If you just paired, close and reopen **Bluetooth** to refresh the list.
+has configured. If you just paired, select the **Bluetooth** tab again to refresh the list.
 
 You can also edit `bmw-carplay.txt` on the card. Set `PAIRING=off`
 and `TFT_ADDR=` to your bike's Bluetooth address (on the Pi,
@@ -219,8 +223,36 @@ Keep the iPhone's Wi-Fi and Bluetooth on: wireless CarPlay needs both.
 - CarPlay shows on **both** navigation screens, the big wide one and the small square
   box, and follows you when you switch between them.
 - CarPlay sound plays through the bike's Bluetooth audio (your helmet headset).
-- The bike's controls stay with CarPlay while it's on screen; they don't change the
-  volume.
+
+### Customise the handlebar controls
+
+Use **Device settings → Controls** on home Wi-Fi, or edit `bmw-carplay.txt` on
+`bootfs` with the Pi switched off. Both use the same `KEYMAP` line. The file
+works with the web page disabled. Save your changes and reboot to apply them.
+
+To reverse the Wonder Wheel, set the active line to
+
+```ini
+KEYMAP=WHEEL+=left,WHEEL-=right
+```
+
+Some TFTs keep the wheel for volume. If Up and Down move through CarPlay,
+use `KEYMAP=UP=left,DOWN=right` instead. The Pi can only remap inputs the TFT sends.
+
+To reverse both pairs and hold Right for Siri, combine the assignments on one line.
+
+```ini
+KEYMAP=WHEEL+=left,WHEEL-=right,UP=left,DOWN=right,RIGHT_LONG=siri
+```
+
+- Use `UP`, `DOWN`, `LEFT`, `RIGHT`, `OK` and `BACK` for taps. Add `_LONG` for a hold.
+  With a custom hold, the tap waits for release. A hold fires on the TFT’s long-press
+  signal or on release after 0.8 seconds. A TFT that sends only clicks cannot report holds.
+- `left` and `right` move to the previous and next item. `prev` and `next` change media
+  tracks. See the boot file for the other actions. Keys mapped to `back` share
+  `BACK_LONG` unless you give them their own hold, such as `LEFT_LONG=home`.
+- To reset, leave `KEYMAP=` empty or choose **Restore default controls** and **Save changes**.
+  The dashboard preserves file-only commands when editing other buttons.
 
 ## Updates
 
@@ -278,6 +310,7 @@ Change a line, or add it if it isn't there. The most useful ones:
 | `BT_NAME` | any name | The name the bike shows when pairing |
 | `PAIRING` | `auto`, `always`, `off` | When the box accepts a new pairing (`off` once your bike is paired) |
 | `TFT_ADDR` | Bluetooth address | Your bike's screen; empty: learnt from the first pairing |
+| `KEYMAP` | e.g. `WHEEL+=left,WHEEL-=right` | [Handlebar controls](#customise-the-handlebar-controls). Empty restores defaults. |
 | `CARPLAY_STALE` | seconds, `0` | How long without a new picture before the "CarPlay picture frozen" screen (default `60`; `0`: never) |
 | `AUTO_UPDATE` | `on`, `any`, `off` | Updates on the home Wi-Fi (`any`: also on a phone hotspot; `off`: never) |
 

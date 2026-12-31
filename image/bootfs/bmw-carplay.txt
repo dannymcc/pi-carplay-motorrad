@@ -65,6 +65,20 @@ LOCATION=
 # "CarPlay picture frozen" instead of an old map. 0: off.
 CARPLAY_STALE=60
 
+# --- Handlebar controls (no dashboard required) ---
+# Edit the ONE active KEYMAP line below. Leave it empty for the defaults.
+# Reverse only the Wonder Wheel
+# KEYMAP=WHEEL+=left,WHEEL-=right
+# Reverse Up/Down instead if the bike keeps wheel rotation for volume
+# KEYMAP=UP=left,DOWN=right
+# Reverse both pairs and hold Right for Siri
+# KEYMAP=WHEEL+=left,WHEEL-=right,UP=left,DOWN=right,RIGHT_LONG=siri
+# Buttons are UP, DOWN, LEFT, RIGHT, OK and BACK. Add _LONG for a hold.
+# A custom hold delays the tap until release. Hold for 0.8 s or a TFT long press.
+# Actions include left (previous item), right (next item), select, back, home,
+# up, down, siri, play, pause, playpause, prev, next, accept, reject and none.
+KEYMAP=
+
 # --- Clock ---
 # auto: a DS3231 battery clock module on the I2C pins (3.3V, SDA, SCL, GND: header pins
 #       1, 3, 5, 9) is found at power-up and keeps the time away from home (default)

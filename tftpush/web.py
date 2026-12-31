@@ -23,6 +23,7 @@ import time
 
 from . import __version__, backgrounds, bt, cards, web_health, wifi
 from .auto import Bluez, normalise_addr, parse_config
+from .carplay_input import ACTIONS, BINDINGS, overrides
 from .daynight import parse_location
 
 CONFIG = Path("/boot/firmware/bmw-carplay.txt")
@@ -40,7 +41,8 @@ CHOICES = {
     "AUTO_UPDATE": ("on", "any", "off"),
     "RTC": ("auto", "off"),
 }
-FIELDS = (*CHOICES, "TFT_PIN", "BT_NAME", "LOCATION", "CARPLAY_STALE", "PAIRING_WINDOW")
+MAP_FIELDS = {"MAP_" + key: key for key in BINDINGS}
+FIELDS = (*CHOICES, *MAP_FIELDS, "TFT_PIN", "BT_NAME", "LOCATION", "CARPLAY_STALE", "PAIRING_WINDOW")
 _LOCK = threading.Lock()
 _KEY = secrets.token_bytes(32)
 _photo_revision = b""
@@ -85,6 +87,11 @@ def settings(cfg):
     values = {k: cfg.get(k, "on") for k in FIELDS}
     values["PHONE_ICONS"] = cfg.get("PHONE_ICONS", "off")
     values["TFT_BACKGROUND"] = cfg.get("TFT_BACKGROUND", "sunset")
+    # Expose only known action names, never arbitrary text from the file.
+    bindings = overrides(cfg.get("KEYMAP", ""))
+    for field, key in MAP_FIELDS.items():
+        action = bindings.get(key)
+        values[field] = "" if action is None else action if action in ACTIONS else "custom"
     address = normalise_addr(cfg["TFT_ADDR"])
     values["TFT_PIN"] = pin_id(address) if address and cfg["PAIRING"] == "off" else ""
     return values
@@ -142,6 +149,18 @@ def edit(raw, changes):
             raise ValueError("Enter a whole number of seconds from 0 to 99999.")
         if key == "LOCATION" and value and not parse_location(value):
             raise ValueError("Enter a valid latitude and longitude.")
+    if changes.keys() & MAP_FIELDS.keys():
+        changes = changes.copy()
+        bindings = {key: changes.pop(field) for field, key in MAP_FIELDS.items() if field in changes}
+        if any(value and value not in ACTIONS for value in bindings.values()):
+            raise ValueError("Choose a handlebar action from the list.")
+        # Remove every old occurrence of just the edited keys. Keep hand-written
+        # raw codes and future keys intact, including their original spelling.
+        current["KEYMAP"] = config["KEYMAP"]
+        parts = [part for part in config["KEYMAP"].split(",")
+                 if part.strip() and part.partition("=")[0].strip().upper() not in bindings]
+        parts.extend(f"{key}={value}" for key, value in bindings.items() if value)
+        changes["KEYMAP"] = ",".join(parts)
     if changes.keys() & {"LOCATION", "CARPLAY_NIGHT"}:
         cfg = current | changes
         if cfg["CARPLAY_NIGHT"] == "auto" and not parse_location(cfg["LOCATION"]):
@@ -294,9 +313,9 @@ def banner(path):
     if path == "/logo.png":
         cards.wordmark("Pi CarPlay", 128).save(out, "PNG")
     elif path == "/mobile.jpg":
-        cards.backdrop(780, 192).save(out, "JPEG", quality=91)
+        cards.backdrop(780, 120).save(out, "JPEG", quality=91)
     else:
-        cards.backdrop(1600, 192).save(out, "JPEG", quality=91)
+        cards.backdrop(1600, 112).save(out, "JPEG", quality=91)
     return out.getvalue()
 
 

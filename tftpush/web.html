@@ -13,10 +13,13 @@
 <header>
   <div class="wrap">
     <h1><img src="/logo.png" alt="Pi CarPlay"></h1>
-    <div class="status">
+    <a class="status" href="https://github.com/macgaver/pi-carplay-motorrad/releases"
+       target="_blank" rel="noopener noreferrer" title="View releases on GitHub">
       <svg viewBox="0 0 24 24"><path d="M2 8q10-9 20 0M5.5 12q6.5-6 13 0M9 16q3-3 6 0M12 20h.01"/></svg>
       <span class="network">Home Wi-Fi</span> <span id="version"></span>
-    </div>
+      <svg class="external" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg>
+      <span class="sr-only">View releases on GitHub in a new tab</span>
+    </a>
   </div>
 </header>
 <main class="wrap">
@@ -24,8 +27,14 @@
     <h2><svg viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 12h11m4 0h3M3 18h6m4 0h8"/><circle cx="9" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="11" cy="18" r="2"/></svg>
       Device settings</h2>
     <fieldset disabled>
-      <details name="settings" open>
-        <summary><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="3"/><path d="M8 21h8m-4-3v3M6 8h4m-4 4h2m7-4 3 3-3 3"/></svg>CarPlay</summary>
+      <div role="tablist" aria-label="Device settings">
+        <button type="button" id="tab-carplay" role="tab" aria-controls="carplay" aria-selected="true" tabindex="0"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="3"/><path d="M8 21h8m-4-3v3M6 8h4m-4 4h2m7-4 3 3-3 3"/></svg>CarPlay</button>
+        <button type="button" id="tab-bluetooth" role="tab" aria-controls="bluetooth" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 6 13 12-6 4V2l6 4L5 18"/></svg>Bluetooth</button>
+        <button type="button" id="tab-system" role="tab" aria-controls="system" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M10 10h4v4h-4z"/></svg>System</button>
+        <button type="button" id="tab-display" role="tab" aria-controls="display" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m3 17 5-5 3 3 4-5 6 6"/></svg>Display</button>
+        <button type="button" id="tab-controls" role="tab" aria-controls="controls" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M3 12h6m6 0h6m-9 3v6"/></svg>Controls</button>
+      </div>
+      <div role="tabpanel" id="carplay" aria-labelledby="tab-carplay">
         <div class="grid">
           <label>Small map zoom
             <select name="ZOOM"><option value="small">Small</option><option value="normal">Normal</option><option value="large">Large</option></select>
@@ -39,16 +48,18 @@
           <label>CarPlay audio
             <select name="CARPLAY_AUDIO"><option value="on">On</option><option value="off">Off</option></select>
           </label>
-          <label class="both" id="phone-icons" hidden>Estimate missing phone battery and signal
-            <select name="PHONE_ICONS" disabled><option value="off">Off</option><option value="on">From CarPlay icons · Experimental</option></select>
-          </label>
+          <div class="both" id="phone-icons" hidden>
+            <label>Phone battery and signal estimates
+              <select name="PHONE_ICONS" disabled aria-describedby="phone-icons-note"><option value="off">Off</option><option value="on">From CarPlay icons · Experimental</option></select>
+            </label>
+            <p class="caption" id="phone-icons-note">When enabled, the Pi uses CarPlay icons only for readings the dongle doesn’t supply.</p>
+          </div>
           <label id="location" hidden>Latitude, longitude for sunrise and sunset
-            <input name="LOCATION" placeholder="51.51, -0.13" maxlength="48">
+            <input name="LOCATION" autocapitalize="off" spellcheck="false" placeholder="51.51, -0.13" maxlength="48">
           </label>
         </div>
-      </details>
-      <details name="settings">
-        <summary><svg viewBox="0 0 24 24"><path d="m5 6 13 12-6 4V2l6 4L5 18"/></svg>Bluetooth</summary>
+      </div>
+      <div role="tabpanel" id="bluetooth" aria-labelledby="tab-bluetooth" hidden>
         <div class="grid">
           <label class="both">Device name<input name="BT_NAME" required maxlength="40"></label>
           <div class="both">
@@ -60,11 +71,10 @@
           <label>Pairing mode
             <select name="PAIRING"><option value="auto">Automatic</option><option value="always">Always visible</option><option value="off">Off</option></select>
           </label>
-          <label>Pairing window (s)<input name="PAIRING_WINDOW" type="number" min="0" max="99999" required></label>
+          <label>Pairing window (s)<input name="PAIRING_WINDOW" type="number" inputmode="numeric" min="0" max="99999" required></label>
         </div>
-      </details>
-      <details name="settings">
-        <summary><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M10 10h4v4h-4z"/></svg>System</summary>
+      </div>
+      <div role="tabpanel" id="system" aria-labelledby="tab-system" hidden>
         <div class="grid">
           <label>Check for updates
             <select name="AUTO_UPDATE"><option value="on">Home Wi-Fi &amp; Ethernet</option><option value="any">Any network</option><option value="off">Never</option></select>
@@ -72,11 +82,11 @@
           <label>Battery clock
             <select name="RTC"><option value="auto">Auto-detect</option><option value="off">Off</option></select>
           </label>
-          <label class="both">Frozen picture warning (s)<input name="CARPLAY_STALE" type="number" min="0" max="99999" required></label>
+          <label class="both">Frozen picture warning (s)<input name="CARPLAY_STALE" type="number" inputmode="numeric" min="0" max="99999" required></label>
         </div>
-      </details>
-      <details name="settings" id="display">
-        <summary><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m3 17 5-5 3 3 4-5 6 6"/></svg>TFT background</summary>
+      </div>
+      <div role="tabpanel" id="display" aria-labelledby="tab-display" hidden>
+        <h3>TFT background</h3>
         <div class="grid">
           <label class="both">Status screen
             <select name="TFT_BACKGROUND">
@@ -96,7 +106,21 @@
           </label>
           <p class="both caption" id="photo-note" role="status">Use a landscape JPEG, PNG or WebP. Saving replaces the previous photo. Only the status screens change. Live CarPlay stays untouched.</p>
         </div>
-      </details>
+      </div>
+      <div role="tabpanel" id="controls" aria-labelledby="tab-controls" hidden>
+        <h3>Handlebar controls</h3>
+        <div class="directions">
+          <label><input type="checkbox" id="reverse-wheel">Reverse Wonder Wheel</label>
+          <label><input type="checkbox" id="reverse-arrows">Reverse Up / Down</label>
+        </div>
+        <p class="caption">Some TFTs keep the wheel for volume. Use Up / Down if those buttons move through CarPlay.</p>
+        <label>Customise a control
+          <select id="control-picker"><option value="WHEEL">Wonder Wheel</option></select>
+        </label>
+        <div id="bindings"></div>
+        <p class="caption" id="hold-help" hidden>Assigning a hold delays that button’s tap until release. Hold for 0.8 seconds or until the TFT signals a long press.</p>
+        <button type="button" id="reset-controls">Restore default controls</button>
+      </div>
       <div class="actions">
         <button type="submit" disabled>Save changes</button>
         <button id="sync-time" type="button">

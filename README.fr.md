@@ -226,8 +226,23 @@ Laissez le Wi-Fi et le Bluetooth de l'iPhone activés : CarPlay sans fil a besoi
 - CarPlay s'affiche sur les **deux** écrans de navigation, le grand écran large et la petite
   case carrée, et vous suit quand vous passez de l'un à l'autre.
 - Le son de CarPlay passe par l'audio Bluetooth de la moto (votre intercom de casque).
-- Les commandes de la moto restent à CarPlay tant qu'il est à l'écran ; elles ne changent pas
-  le volume.
+
+### Personnaliser les commandes au guidon
+
+Dans **Device settings → Controls** ou directement dans `bmw-carplay.txt` sur
+`bootfs`, modifiez les commandes et redémarrez le Pi. Le fichier fonctionne même
+si la page web est désactivée. Gardez une seule ligne `KEYMAP` active.
+
+- Pour inverser la molette, utilisez `KEYMAP=WHEEL+=left,WHEEL-=right`.
+- Si la moto réserve la molette au volume, inversez les touches haut et bas
+  avec `KEYMAP=UP=left,DOWN=right`. Le Pi ne reçoit que les commandes transmises par le TFT.
+- Pour inverser les deux paires et appeler Siri par un appui long à droite,
+  utilisez `KEYMAP=WHEEL+=left,WHEEL-=right,UP=left,DOWN=right,RIGHT_LONG=siri`.
+- Ajoutez `_LONG` à `UP`, `DOWN`, `LEFT`, `RIGHT`, `OK` ou `BACK` pour affecter un
+  appui long. L’appui court est alors envoyé au relâchement. L’appui long est
+  reconnu au signal du TFT ou au relâchement après 0,8 seconde.
+- Pour rétablir les réglages par défaut, laissez `KEYMAP=` vide ou choisissez
+  **Restore default controls** puis **Save changes**.
 
 ## Mises à jour
 
@@ -287,6 +302,7 @@ boîtier. Modifiez une ligne, ou ajoutez-la si elle n'y est pas. Les plus utiles
 | `BT_NAME` | un nom | Le nom qu'affiche la moto au jumelage |
 | `PAIRING` | `auto`, `always`, `off` | Quand le boîtier accepte un nouveau jumelage (`off` une fois votre moto jumelée) |
 | `TFT_ADDR` | adresse Bluetooth | L'écran de votre moto ; vide : appris au premier jumelage |
+| `KEYMAP` | p. ex. `WHEEL+=left,WHEEL-=right` | [Commandes au guidon](#personnaliser-les-commandes-au-guidon). Vide pour les réglages par défaut. |
 | `CARPLAY_STALE` | secondes, `0` | Délai sans nouvelle image avant l'écran « CarPlay picture frozen » (`60` par défaut ; `0` : jamais) |
 | `AUTO_UPDATE` | `on`, `any`, `off` | Mises à jour sur le Wi-Fi maison (`any` : aussi sur un partage de connexion ; `off` : jamais) |
 

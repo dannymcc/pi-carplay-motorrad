@@ -663,3 +663,30 @@ def test_art_defaults_and_rendering(client):
             outputs.add(rendered.tobytes())
         assert len(outputs) == len(backgrounds.PRESETS)
         assert original.tobytes() in outputs
+
+
+def test_dashboard_and_boot_file_share_handlebar_controls(client):
+    web.CONFIG.write_text(CONF + "KEYMAP=WHEEL+=left,WHEEL-=right,up=123,LEFT_LONG=siri,OTHER=private\n")
+    data = json.loads(client()[1])
+    settings = data["settings"]
+    assert settings["MAP_WHEEL+"] == "left" and settings["MAP_WHEEL-"] == "right"
+    assert settings["MAP_UP"] == "custom" and settings["MAP_LEFT_LONG"] == "siri"
+    assert "private" not in str(settings)
+    for changes in ({"KEYMAP": "UP=left"}, {"MAP_UP": "123"}, {"MAP_DOWN": "select_down"},
+                    {"MAP_LEFT": "left,BACK=none"}, {"MAP_UP": "left\nRTC=off"}, {"MAP_UNKNOWN": ""}):
+        assert client(body=dict(revision=data["revision"], changes=changes))[0] == 400
+    changes = {"MAP_RIGHT_LONG": "siri", "MAP_WHEEL+": "", "MAP_WHEEL-": "", "MAP_DOWN": "playpause"}
+    assert client(body=dict(revision=data["revision"], changes=changes))[0] == 200
+    assert web.CONFIG.read_text() == CONF + "KEYMAP=up=123,LEFT_LONG=siri,OTHER=private,DOWN=playpause,RIGHT_LONG=siri\n"
+    saved = json.loads(client()[1])["settings"]
+    assert saved["MAP_UP"] == "custom" and saved["MAP_RIGHT_LONG"] == "siri"
+    assert saved["MAP_WHEEL+"] == saved["MAP_WHEEL-"] == ""
+
+
+def test_keymap_reset_and_unrelated_edits_keep_file_format():
+    before = b'\xef\xbb\xbf# KEYMAP=UP=next\r\nKEYMAP=UP=none\r\nkeymap="up=prev,UP=left,BACK=home"\r\n'
+    assert web.edit(before, {"ZOOM": "large"}) == before + b"ZOOM=large\r\n"
+    raw = web.edit(before, {"MAP_UP": "", "MAP_BACK": ""})
+    assert raw == before.split(b"keymap=")[0] + b"keymap=\r\n"
+    assert web.parse_config(raw.decode())["KEYMAP"] == ""
+    assert web.edit(b"", {"MAP_UP": "left", "MAP_DOWN": "right"}) == b"KEYMAP=UP=left,DOWN=right\n"
