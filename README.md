@@ -307,10 +307,10 @@ Change a line, or add it if it isn't there. The most useful ones:
 | `SMALL_NAV_VIEW` | `center`, `left`, `right` | Which part of the map the square box shows |
 | `CARPLAY_NIGHT` | `0`, `1`, `auto` | CarPlay dark mode; `auto`: dark after sunset, light after sunrise (needs `LOCATION`) |
 | `LOCATION` | `latitude,longitude` | Where you ride, for `CARPLAY_NIGHT=auto`, e.g. `49.28,-123.12`. Two decimals is plenty |
+| `KEYMAP` | e.g. `WHEEL+=left,WHEEL-=right` | [Handlebar controls](#customise-the-handlebar-controls). Empty restores defaults. |
 | `BT_NAME` | any name | The name the bike shows when pairing |
 | `PAIRING` | `auto`, `always`, `off` | When the box accepts a new pairing (`off` once your bike is paired) |
 | `TFT_ADDR` | Bluetooth address | Your bike's screen; empty: learnt from the first pairing |
-| `KEYMAP` | e.g. `WHEEL+=left,WHEEL-=right` | [Handlebar controls](#customise-the-handlebar-controls). Empty restores defaults. |
 | `CARPLAY_STALE` | seconds, `0` | How long without a new picture before the "CarPlay picture frozen" screen (default `60`; `0`: never) |
 | `AUTO_UPDATE` | `on`, `any`, `off` | Updates on the home Wi-Fi (`any`: also on a phone hotspot; `off`: never) |
 

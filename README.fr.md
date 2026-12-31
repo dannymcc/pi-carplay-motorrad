@@ -299,10 +299,10 @@ boîtier. Modifiez une ligne, ou ajoutez-la si elle n'y est pas. Les plus utiles
 | `SMALL_NAV_VIEW` | `center`, `left`, `right` | Partie de la carte affichée dans la case carrée |
 | `CARPLAY_NIGHT` | `0`, `1`, `auto` | Mode sombre de CarPlay ; `auto` : sombre après le coucher du soleil, clair après le lever (il faut `LOCATION`) |
 | `LOCATION` | `latitude,longitude` | Où vous roulez, pour `CARPLAY_NIGHT=auto`, p. ex. `45.50,-73.57`. Deux décimales suffisent |
+| `KEYMAP` | p. ex. `WHEEL+=left,WHEEL-=right` | [Commandes au guidon](#personnaliser-les-commandes-au-guidon). Vide pour les réglages par défaut. |
 | `BT_NAME` | un nom | Le nom qu'affiche la moto au jumelage |
 | `PAIRING` | `auto`, `always`, `off` | Quand le boîtier accepte un nouveau jumelage (`off` une fois votre moto jumelée) |
 | `TFT_ADDR` | adresse Bluetooth | L'écran de votre moto ; vide : appris au premier jumelage |
-| `KEYMAP` | p. ex. `WHEEL+=left,WHEEL-=right` | [Commandes au guidon](#personnaliser-les-commandes-au-guidon). Vide pour les réglages par défaut. |
 | `CARPLAY_STALE` | secondes, `0` | Délai sans nouvelle image avant l'écran « CarPlay picture frozen » (`60` par défaut ; `0` : jamais) |
 | `AUTO_UPDATE` | `on`, `any`, `off` | Mises à jour sur le Wi-Fi maison (`any` : aussi sur un partage de connexion ; `off` : jamais) |
 
