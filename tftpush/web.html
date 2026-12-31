@@ -84,6 +84,11 @@
           </label>
           <label class="both">Frozen picture warning (s)<input name="CARPLAY_STALE" type="number" inputmode="numeric" min="0" max="99999" required></label>
         </div>
+        <button type="button" id="shutdown" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10M6 5a9 9 0 1 0 12 0"/></svg>
+          Shut down Pi
+        </button>
+        <p class="caption">For removing power or changing the SD card. Power must be cycled to start again.</p>
       </div>
       <div role="tabpanel" id="display" aria-labelledby="tab-display" hidden>
         <h3>TFT background</h3>
@@ -172,6 +177,14 @@
   <div class="actions">
     <button type="button" id="cancel" autofocus>Cancel</button>
     <button type="button" id="confirm">Reboot now</button>
+  </div>
+</dialog>
+<dialog id="shutdown-dialog" aria-labelledby="shutdown-title" aria-describedby="shutdown-info">
+  <h2 id="shutdown-title">Shut down the Pi?</h2>
+  <p id="shutdown-info">Only shut down while parked and disconnected from the bike. Wait for shutdown to finish before removing power. This page going offline does not confirm shutdown.</p>
+  <div class="actions">
+    <button type="button" id="cancel-shutdown" autofocus>Cancel</button>
+    <button type="button" id="confirm-shutdown">Shut down</button>
   </div>
 </dialog>
 <dialog id="clock-dialog" aria-labelledby="clock-title" aria-describedby="clock-info">

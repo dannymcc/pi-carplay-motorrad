@@ -3,7 +3,7 @@ const form = document.querySelector("form");
 const fieldset = form.querySelector("fieldset");
 const saveButton = form.querySelector("button[type=submit]");
 const reboot = document.querySelector("#reboot");
-const dialog = document.querySelector("#reboot-dialog");
+const shutdown = document.querySelector("#shutdown");
 const notice = document.querySelector("#notice");
 const refresh = document.querySelector("#refresh");
 const events = document.querySelector("#events");
@@ -183,7 +183,7 @@ function update() {
   document.querySelector("#location").hidden = !automatic;
   form.elements.LOCATION.required = automatic;
   saveButton.disabled = Object.keys(changes()).length === 0;
-  reboot.disabled = !saveButton.disabled;
+  reboot.disabled = shutdown.disabled = !saveButton.disabled;
 }
 
 async function load() {
@@ -259,28 +259,33 @@ form.addEventListener("submit", async e => {
   }
 });
 
-reboot.addEventListener("click", () => dialog.showModal());
-document.querySelector("#cancel").addEventListener("click", () => dialog.close());
-document.querySelector("#confirm").addEventListener("click", async () => {
-  dialog.close();
-  if (fieldset.disabled || Object.keys(changes()).length) return;
-  fieldset.disabled = true;
-  message("Checking the bike connection…");
-  try {
-    await request("/reboot", {
-      method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({revision, confirm: "reboot"})
-    });
-    message("Reboot requested. Reload this page when the Pi reconnects.", "saved");
-  } catch (error) {
-    if (error instanceof TypeError) {
-      message("Connection lost. Wait for the Pi to reconnect, then reload.", "error");
-      return;
+function powerDialog(button, action, suffix, success) {
+  const dialog = document.querySelector("#" + action + "-dialog");
+  button.addEventListener("click", () => dialog.showModal());
+  document.querySelector("#cancel" + suffix).addEventListener("click", () => dialog.close());
+  document.querySelector("#confirm" + suffix).addEventListener("click", async () => {
+    dialog.close();
+    if (fieldset.disabled || Object.keys(changes()).length) return;
+    fieldset.disabled = true;
+    message("Checking the bike connection…");
+    try {
+      await request("/" + action, {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({revision, confirm: action})
+      });
+      message(success, "saved");
+    } catch (error) {
+      if (error instanceof TypeError) {
+        message("Connection lost. The request could not be confirmed. Check the Pi before removing power.", "error");
+        return;
+      }
+      fieldset.disabled = false;
+      message(error.message, "error");
     }
-    fieldset.disabled = false;
-    message(error.message, "error");
-  }
-});
+  });
+}
+powerDialog(reboot, "reboot", "", "Reboot requested. Reload this page when the Pi reconnects.");
+powerDialog(shutdown, "shutdown", "-shutdown", "Shutdown requested. Wait for the Pi to halt before disconnecting power.");
 
 const clockDialog = document.querySelector("#clock-dialog");
 const confirmTime = document.querySelector("#confirm-time");
@@ -479,7 +484,52 @@ function showRide() {
     lines.push(stamp.textContent + (event.warning ? "  Warning  " : "  ") + event.label);
   }
   rideNote.textContent = "One entry per boot. Dates use the Pi clock. " + lines[2] + ".";
-  rideDetail.replaceChildren(summary, list);
+  const links = document.createElement("dl");
+  links.className = "ride-links";
+  lines.push("", "Last recorded connection events");
+  for (const name of ["TFT", "USB", "iPhone"]) {
+    const event = ride.links?.[name];
+    const term = document.createElement("dt");
+    const value = document.createElement("dd");
+    term.textContent = name;
+    value.textContent = event ? elapsed(event.at) + " · " + event.label : "No event recorded";
+    if (event?.warning) value.className = "warning";
+    links.append(term, value);
+    lines.push(name + "  " + value.textContent);
+  }
+  rideDetail.replaceChildren(summary, links);
+  if (ride.last_warning) {
+    const warning = document.createElement("p");
+    warning.className = "warning";
+    warning.textContent = "Last connection warning · " + elapsed(ride.last_warning.at) + " · " + ride.last_warning.label;
+    lines.push(warning.textContent);
+    rideDetail.append(warning);
+  }
+  const keys = document.createElement("details");
+  const heading = document.createElement("summary");
+  const count = ride.key_count || 0;
+  heading.textContent = "Handlebar inputs (" + count + ")";
+  keys.append(heading);
+  lines.push("", heading.textContent);
+  const help = document.createElement("p");
+  help.textContent = count ? "Latest " + ride.keys.length + " events received from the TFT, before button mapping. Press and release are separate."
+                           : "No inputs in these records. Some TFTs keep the wheel for volume.";
+  keys.append(help);
+  lines.push(help.textContent);
+  if (count) {
+    const inputs = document.createElement("ul");
+    for (const key of ride.keys) {
+      const item = document.createElement("li");
+      const stamp = document.createElement("span");
+      stamp.textContent = elapsed(key.at);
+      const text = key.key + " · " + key.action.toLowerCase().replace("_", " ");
+      item.append(stamp, text);
+      inputs.append(item);
+      lines.push(stamp.textContent + "  " + text);
+    }
+    keys.append(inputs);
+  }
+  rideDetail.append(keys, list);
   rideReport = lines.join("\n");
   exportRide.disabled = false;
 }

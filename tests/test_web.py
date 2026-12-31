@@ -322,11 +322,11 @@ def test_reboot_requires_current_authenticated_confirmation(client):
 
 
 @pytest.mark.parametrize("connection", ["p2p", "usb", "bluetooth", "unavailable", "updating"])
-@pytest.mark.parametrize("endpoint", ["/clock", "/reboot"])
+@pytest.mark.parametrize("endpoint", ["/clock", "/reboot", "/shutdown"])
 def test_device_action_blocked_while_busy_or_unknown(client, connection, endpoint):
     import fcntl
 
-    data = clock_data(client) if endpoint == "/clock" else reboot_data(client)
+    data = clock_data(client) if endpoint == "/clock" else reboot_data(client) | {"confirm": endpoint[1:]}
     if connection == "p2p":
         (web.wifi.SYS_NET / "p2p-wlan1-0").mkdir()
     if connection == "usb":
@@ -386,6 +386,7 @@ def test_web_requests_during_carplay_video_and_keys(client, paired_adapter):
     def use_dashboard():
         data = reboot_data(client)
         assert client("/reboot", data)[0] == 409
+        assert client("/shutdown", data | {"confirm": "shutdown"})[0] == 409
         assert client("/clock", clock_data(client))[0] == 409
         assert client("/errors")[0] == 200
         assert client("/health")[0] == 200
@@ -690,3 +691,26 @@ def test_keymap_reset_and_unrelated_edits_keep_file_format():
     assert raw == before.split(b"keymap=")[0] + b"keymap=\r\n"
     assert web.parse_config(raw.decode())["KEYMAP"] == ""
     assert web.edit(b"", {"MAP_UP": "left", "MAP_DOWN": "right"}) == b"KEYMAP=UP=left,DOWN=right\n"
+
+
+def test_shutdown_is_explicit_authenticated_and_exclusive(client):
+    data = reboot_data(client) | {"confirm": "shutdown"}
+    assert client("/shutdown")[0] == 404
+    assert client("/shutdown", data, Authorization="")[0] == 401
+    assert client("/shutdown", data, Origin="https://other.invalid")[0] == 403
+    assert client("/shutdown", data | {"revision": "stale"})[0] == 409
+    assert client("/shutdown", reboot_data(client))[0] == 400
+    assert client("/shutdown", data | {"command": "reboot"})[0] == 400
+    assert client("/reboot", data)[0] == 400
+    web.command.assert_not_called()
+    web.Bluez.connect.side_effect = None
+    web.Bluez.connect.return_value = Mock(adapter_path="/adapter", objects=AsyncMock(return_value={"/adapter": {}}))
+    web.command.side_effect = [OSError("failure"), ""]
+    assert client("/shutdown", data)[0] == 503
+    assert client("/shutdown", data)[0] == 202
+    assert client("/shutdown", data)[0] == 409
+    assert client("/reboot", reboot_data(client))[0] == 409
+    assert client("/api", {"revision": data["revision"], "changes": {"ZOOM": "large"}})[0] == 409
+    assert web.command.call_count == 2
+    web.command.assert_called_with("systemctl", "--no-block", "poweroff")
+    assert web.CONFIG.read_text() == CONF

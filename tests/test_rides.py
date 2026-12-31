@@ -76,3 +76,74 @@ def test_bounded_journal_request_and_failure(monkeypatch, tmp_path):
     assert "--follow" not in run.call_args.args and "-b" not in run.call_args.args
     run.side_effect = subprocess.TimeoutExpired("journalctl", 2)
     assert rides.snapshot(run) is None
+
+
+@pytest.mark.parametrize("marker,phase", [
+    ("auto INFO stage: connecting", "Bluetooth connection"),
+    ("auto INFO stage: credentials", "Bluetooth credential exchange"),
+    ("auto INFO stage: wifi", "bike Wi-Fi setup"),
+    ("p2p INFO joined group on private", "TFT discovery on Wi-Fi"),
+    ("auto INFO stage: streaming", "display connection"),
+    ("session INFO mySPIN session ready (private)", "first picture request"),
+    ("session INFO first frame sent", "picture streaming"),
+])
+def test_show_stage_of_failure_even_after_retry(marker, phase):
+    ride = rides.summarize([
+        log(40, "auto INFO stage: connecting"),
+        log(30, "auto WARNING session failed: secret"),
+        log(25, "carlinkit INFO dongle: waiting"),
+        log(20, marker),
+    ], BOOT)[0]
+    assert ride["links"]["TFT"]["label"] == "Connecting to TFT"
+    assert ride["last_warning"]["label"] == "TFT session failed during " + phase
+    assert "private" not in str(ride) and "secret" not in str(ride)
+
+
+def test_no_guessed_stage_after_restart_or_missing_history():
+    def entry(text, invocation):
+        return json.dumps(json.loads(log(24, text)) | {"_SYSTEMD_INVOCATION_ID": invocation})
+    failed = entry("auto WARNING session failed: private", "two")
+    for lines in [[failed], [failed, entry("auto INFO stage: wifi", "one")]]:
+        ride = rides.summarize(lines, BOOT)[0]
+        assert ride["last_warning"]["label"] == "TFT connection failed"
+
+
+def test_usb_and_phone_are_independent_of_tft():
+    messages = ["auto INFO stage: wifi", "carlinkit WARNING dongle link failed: private",
+                "carlinkit INFO dongle: starting", "carlinkit INFO dongle: waiting",
+                "carlinkit INFO dongle: connected", "carlinkit INFO phone disconnected from the dongle",
+                "carlinkit INFO dongle: waiting"]
+    ride = rides.summarize([log(i, msg) for i, msg in enumerate(messages)][::-1], BOOT)[0]
+    assert ride["links"]["USB"]["label"] == "USB dongle waiting for phone"
+    assert ride["links"]["iPhone"]["label"] == "Phone disconnected from dongle"
+    assert ride["links"]["TFT"]["label"] == "Joining bike Wi-Fi"
+    assert ride["last_warning"]["label"] == "USB dongle link failed"
+
+
+def test_handlebar_events_are_received_keys_only_bounded_and_private():
+    raw = [log(50, "carplay INFO key UP  PRESS -> CarPlay RIGHT"),
+           log(48, "session INFO key LEFT  CLICK secret"), log(46, "session INFO key private"),
+           log(45, "session INFO key WHEEL +  CLICK"), log(44, "session INFO key WHEEL -  PRESS"),
+           log(43, "session INFO key RIGHT  LONG_PRESS"), log(42, "session INFO key OK  ABORT")]
+    raw += [log(i, "session INFO key UP  RELEASE") for i in range(40, 0, -1)]
+    raw += [log(1, "session INFO key BACK  CLICK", OLD)]
+    current, earlier = rides.summarize(raw, BOOT)
+    assert current["key_count"] == 44 and len(current["keys"]) == 24
+    assert current["keys"][0] == {"at": 45, "key": "WHEEL+", "action": "CLICK"}
+    assert current["keys"][2]["action"] == "LONG_PRESS"
+    assert current["events"] == [] and earlier["key_count"] == 1
+    assert "private" not in str(current) and "secret" not in str(current)
+
+
+def test_phone_connection_failure_is_not_a_bike_wifi_failure():
+    ride = rides.summarize([
+        log(14, "carlinkit INFO dongle command CONNECT_DEVICE_FAILED"),
+        log(13, "carlinkit INFO dongle command WIFI_DISCONNECTED"),
+        log(12, "carlinkit INFO dongle command BT_CONNECTED"),
+        log(11, "carlinkit INFO dongle command private"),
+        log(10, "p2p INFO joined group on private"),
+    ], BOOT)[0]
+    assert ride["last_warning"]["label"] == "Phone connection failed at dongle"
+    assert ride["links"]["TFT"]["label"] == "Bike Wi-Fi joined"
+    assert ride["warnings"] == 1 and ride["total"] == 4
+    assert "private" not in str(ride)

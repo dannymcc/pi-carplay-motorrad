@@ -468,7 +468,7 @@ class Handler(BaseHTTPRequestHandler):
     do_POST = do_GET
 
     def update(self, host, raw, received_ns):
-        if (self.path not in ("/api", "/reboot", "/clock", "/photo") or self.headers.get("Origin") != "https://" + host
+        if (self.path not in ("/api", "/reboot", "/shutdown", "/clock", "/photo") or self.headers.get("Origin") != "https://" + host
                 or self.headers.get_content_type() != "application/json" or "Transfer-Encoding" in self.headers):
             return self.reply(403, {"error": "Use the local settings page."})
         try:
@@ -483,16 +483,19 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(400, {"error": "Invalid settings request."})
         if data.get("revision") != revision(raw):
             raise FileExistsError
-        if self.server.rebooting:
-            return self.reply(409, {"error": "A reboot is already in progress."})
-        if self.path == "/reboot":
-            if data != {"revision": revision(raw), "confirm": "reboot"}:
-                return self.reply(400, {"error": "Reboot confirmation required."})
-            status, error = run_when_idle(self.server.home[0], lambda: command("systemctl", "--no-block", "reboot"))
+        if self.server.power_pending:
+            return self.reply(409, {"error": "A power action is already in progress."})
+        if self.path in ("/reboot", "/shutdown"):
+            shutdown = self.path == "/shutdown"
+            confirm = "shutdown" if shutdown else "reboot"
+            if data != {"revision": revision(raw), "confirm": confirm}:
+                return self.reply(400, {"error": "Confirm the chosen power action."})
+            action = "poweroff" if shutdown else "reboot"
+            status, error = run_when_idle(self.server.home[0], lambda: command("systemctl", "--no-block", action))
             if error:
                 return self.reply(status, {"error": error})
-            self.server.rebooting = True
-            return self.reply(202, {"rebooting": True})
+            self.server.power_pending = True
+            return self.reply(202, {"shutting_down" if shutdown else "rebooting": True})
         if self.path == "/clock":
             unix_ms = data.get("unix_ms")
             # Only integer milliseconds between 2020 and 2100 UTC. The Pi's
@@ -534,7 +537,7 @@ def tls_context(state, ip):
 class WebServer(ThreadingHTTPServer):
     def __init__(self, home, context, port=443):
         self.home = home
-        self.rebooting = False
+        self.power_pending = False
         self._health_lock = threading.Lock()
         self._health_until = 0.0
         self._rides_lock = threading.Lock()

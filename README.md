@@ -105,6 +105,11 @@ When parked, disconnect the bike and choose **Reboot Pi**, then **Reboot now** t
 the settings. The dashboard blocks reboots if it detects a bike link, a connected
 Bluetooth device or an update in progress. Reload the page when home Wi-Fi reconnects.
 
+Before taking the card out, park and disconnect the bike. Choose **System → Shut down Pi**
+and confirm. As with reboot, the dashboard checks Bluetooth, bike Wi-Fi and updates first.
+Wait for the Pi to finish shutting down before removing power. Losing the page alone
+does not confirm shutdown. Cycle power to start the Pi again.
+
 If the Pi’s clock is wrong, choose **Sync time** while parked and disconnected from the
 bike. Compare the two clocks in your browser’s time zone. Check that your phone or computer
 has the right date and time before choosing **Sync now**. The Pi uses the browser’s time
@@ -128,6 +133,13 @@ up to 1,500 recent service and kernel warning records and shows up to 60 events 
 for ten boots. A boot can include multiple rides. Rotation and sudden power loss can
 leave gaps. Refresh after the Pi clock syncs to correct the current boot date. Earlier
 boot dates are estimates from the journal and may be wrong if the clock was off.
+
+The selected boot shows the last recorded events for the TFT, USB and phone, plus the
+last connection warning even after a successful retry. A failed TFT attempt is labelled
+with its last observed stage when available. That tells you where to look, but the
+journal may be incomplete. **Handlebar inputs** shows the latest 24 received events
+before mapping. For example, look for `WHEEL+` or `UP` to decide which control to
+reverse. Press and release count separately. The download includes these events.
 
 **Display → TFT background** changes the status screens while waiting for CarPlay. Pick Neon
 sunset, Alpine dawn, Northern lights or Midnight, or choose a JPEG, PNG or WebP file.

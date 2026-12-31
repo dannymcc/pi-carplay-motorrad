@@ -85,7 +85,8 @@ dialog { color: inherit; background: var(--paper); border: 1px solid var(--borde
 dialog::backdrop { background: #060310cf }
 dialog p { margin: 12px 0 20px; color: var(--muted) }
 dialog .actions { justify-content: flex-end }
-#confirm { color: #15071a; background: var(--pink); font-weight: 750 }
+#shutdown { display: flex; align-items: center; gap: 10px; color: #ff99bd }
+#confirm, #confirm-shutdown { color: #15071a; background: var(--pink); font-weight: 750 }
 #notice, .caption, #events { color: var(--muted); font-size: 14px }
 #notice.error { color: #ff99bd }
 #notice.saved { color: var(--cyan) }
@@ -103,7 +104,12 @@ section[aria-labelledby="errors-title"], section[aria-labelledby="rides-title"] 
 .ride-actions button { color: var(--cyan); font-size: 14px; font-weight: 650 }
 #ride-picker { flex: 1; min-width: 215px; margin: 0 }
 #ride-detail p { margin-top: 18px; font-weight: 600; font-size: 15px }
-#ride-detail ol { padding: 0; margin: 12px 0 0; max-height: 280px; overflow: auto; scrollbar-width: thin }
+.ride-links { margin: 14px 0; font-size: 14px; line-height: 1.6 }
+#ride-detail details { margin-top: 16px }
+#ride-detail summary { font-size: 16px; letter-spacing: normal; padding: 12px 2px }
+#ride-detail details p { margin-top: 0; color: var(--muted); font-size: 14px }
+#ride-detail .warning { color: var(--yellow) }
+#ride-detail ol, #ride-detail ul { padding: 0; margin: 12px 0 0; max-height: 280px; overflow: auto; scrollbar-width: thin }
 #ride-detail li { display: flex; align-items: baseline; gap: 14px; font-size: 14px; padding: 9px 0; border-top: 1px solid var(--border) }
 #ride-detail span { font-variant-numeric: tabular-nums; color: var(--cyan); min-width: 70px }
 #ride-detail .warning, #ride-detail .warning span { color: var(--yellow) }

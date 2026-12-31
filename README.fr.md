@@ -123,6 +123,11 @@ Pour l’iPhone et le TFT, le tableau affiche le dernier état signalé depuis l
 du service. **Unknown** indique une mesure indisponible. Actualisez le panneau à la
 demande. Il ne lance aucune recherche d’appareils et n’interroge pas le Pi en continu.
 
+À l’arrêt, déconnectez la moto puis choisissez **System → Shut down Pi** et confirmez.
+Le tableau vérifie les connexions Bluetooth, le Wi-Fi de la moto et les mises à jour.
+Attendez l’arrêt complet du Pi avant de débrancher son alimentation. La disparition
+de la page ne suffit pas à confirmer l’arrêt. Rebranchez le Pi pour le redémarrer.
+
 **Ride history** consulte le journal existant à l’ouverture ou à l’actualisation.
 Choisissez un démarrage pour revoir les connexions, les premières images, les pannes de
 l’adaptateur et les alertes de température ou de tension. **Download ride** télécharge
@@ -130,6 +135,12 @@ la chronologie sans ajouter de fichiers sur le Pi. Le tableau lit au plus 1 500 
 récentes et affiche 60 événements par démarrage sur dix démarrages. Une coupure de
 courant ou la rotation du journal peut laisser des lacunes. Si l’heure du Pi est
 incorrecte, utilisez le temps écoulé depuis le démarrage.
+
+Le tableau indique le dernier événement du TFT, de l’adaptateur USB et du téléphone,
+ainsi que la dernière alerte de connexion. Si possible, il précise l’étape où la
+tentative a échoué. **Handlebar inputs** affiche les 24 dernières commandes reçues
+avant leur conversion. L’appui et le relâchement comptent séparément. Ces événements
+figurent aussi dans le téléchargement.
 
 **TFT background** change le fond des écrans d’attente. Choisissez un des quatre décors
 ou une photo JPEG, PNG ou WebP. Enregistrez quand la moto est déconnectée et redémarrez

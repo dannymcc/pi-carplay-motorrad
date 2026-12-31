@@ -7,6 +7,7 @@ import subprocess
 BOOT = Path("/proc/sys/kernel/random/boot_id")
 KEEP = 10
 LIMIT = 60
+KEY_LIMIT = 24
 
 # Only return fixed labels, counts and times. No raw messages or identifiers.
 MESSAGES = {
@@ -17,8 +18,17 @@ MESSAGES = {
     "auto WARNING the TFT still ignores us": "Bluetooth recovery requested",
     "auto WARNING session failed:": "TFT connection failed",
     "auto INFO session ended;": "TFT session ended",
+    "p2p INFO joined group on ": "Bike Wi-Fi joined",
+    "session INFO announcement from ": "TFT announced on Wi-Fi",
+    "session INFO mySPIN session ready": "TFT display ready",
     "session INFO first frame sent": "First picture sent to TFT",
     "session WARNING TFT shows our app but asks for no picture": "TFT did not request a picture",
+    "carlinkit INFO no Carlinkit dongle on USB": "No USB dongle detected",
+    "carlinkit INFO dongle: starting": "USB dongle starting",
+    "carlinkit INFO dongle: waiting": "USB dongle waiting for phone",
+    "carlinkit INFO dongle: absent": "USB dongle unavailable",
+    "carlinkit INFO no phone after ": "Phone pairing requested",
+    "carlinkit INFO no phone on the dongle;": "Phone reconnect requested",
     "carlinkit INFO dongle: connected": "Phone connected to dongle",
     "carlinkit INFO phone disconnected from the dongle": "Phone disconnected from dongle",
     "carlinkit WARNING dongle link failed:": "USB dongle link failed",
@@ -26,6 +36,17 @@ MESSAGES = {
     "carplay INFO CarPlay picture is moving again": "CarPlay picture resumed",
     "thermal WARNING thermal: Pi is hot:": "High temperature",
     "thermal WARNING thermal: Pi cooled down": "Temperature recovered",
+}
+
+
+PHONE_EVENTS = {
+    "BT_PAIR_START": ("Phone Bluetooth pairing started", False),
+    "BT_CONNECTED": ("Phone Bluetooth connected", False),
+    "BT_DISCONNECTED": ("Phone Bluetooth disconnected", False),
+    "WIFI_CONNECTED": ("Phone Wi-Fi connected", False),
+    "WIFI_DISCONNECTED": ("Phone Wi-Fi disconnected", False),
+    "DEVICE_NOT_FOUND": ("Phone not found by dongle", True),
+    "CONNECT_DEVICE_FAILED": ("Phone connection failed at dongle", True),
 }
 
 
@@ -48,6 +69,10 @@ def classify(message, kernel):
         return
     if match := re.fullmatch(r"auto INFO stage: (connecting|credentials|wifi|streaming)", text):
         yield STAGES[match[1]], False
+    elif text.startswith("carlinkit INFO dongle command "):
+        event = PHONE_EVENTS.get(text.removeprefix("carlinkit INFO dongle command "))
+        if event:
+            yield event
     elif text.startswith("thermal WARNING thermal: now: "):
         if "under-voltage" in text:
             yield "Low voltage detected", True
@@ -60,8 +85,23 @@ def classify(message, kernel):
                 return
 
 
-def summarize(lines, current):
-    """Group newest-first records by boot. Clock sync can move wall time mid-ride."""
+# Stage markers identify where an attempt stopped, not the cause. USB and
+# iPhone state changes run independently of the Bluetooth/Wi-Fi handshake.
+TFT_PHASES = {
+    STAGES["connecting"]: "Bluetooth connection",
+    STAGES["credentials"]: "Bluetooth credential exchange",
+    STAGES["wifi"]: "bike Wi-Fi setup",
+    "Bike Wi-Fi joined": "TFT discovery on Wi-Fi",
+    "TFT announced on Wi-Fi": "display connection",
+    STAGES["streaming"]: "display connection",
+    "TFT display ready": "first picture request",
+    "First picture sent to TFT": "picture streaming",
+}
+KEY = re.compile(r"session INFO key (WHEEL [+-]|UP|DOWN|LEFT|RIGHT|OK|BACK) +(PRESS|RELEASE|CLICK|LONG_PRESS|ABORT)")
+
+
+def records(lines):
+    """Keep the newest boots, then process entries in arrival order within each."""
     boots = {}
     for line in lines:
         try:
@@ -75,25 +115,65 @@ def summarize(lines, current):
                 continue
         except (ValueError, TypeError, KeyError, OverflowError):
             continue
-        for label, warning in classify(message, entry.get("_TRANSPORT") == "kernel"):
-            if boot not in boots:
-                if len(boots) == KEEP:
-                    break
-                boots[boot] = dict(current=boot == current, date=max(0, stamp - at),
-                                   first=None, warnings=0,
-                                   attempts=0, total=0, events=[])
-            ride = boots[boot]
-            if label == "First picture sent to TFT":
-                ride["first"] = at if ride["first"] is None else min(ride["first"], at)
+        if boot not in boots and len(boots) == KEEP:
+            continue
+        kernel = entry.get("_TRANSPORT") == "kernel"
+        key = None if kernel else KEY.fullmatch(message.partition("tftpush.")[2])
+        if key:
+            boots.setdefault(boot, []).append((at, stamp, None, False, key.groups(), None))
+        for label, warning in classify(message, kernel):
+            invocation = entry.get("_SYSTEMD_INVOCATION_ID")
+            boots.setdefault(boot, []).append((at, stamp, label, warning, None, invocation))
+    return boots
+
+
+def summarize(lines, current):
+    result = []
+    for boot, entries in records(lines).items():
+        last_at, stamp = entries[0][:2]
+        ride = dict(current=boot == current, date=max(0, stamp - last_at), first=None, warnings=0,
+                    attempts=0, events=[], keys=[], links={}, key_count=0)
+        phase = invocation = None
+        for at, _, label, warning, key, service in reversed(entries):
+            if key:
+                # A session entry is the received input. The separate CarPlay
+                # log can repeat the same key or omit it when no phone is paired.
+                ride["keys"].append(dict(at=at, key=key[0].replace(" ", ""), action=key[1]))
+                continue
+            if service and service != invocation:
+                phase, invocation = None, service
             if label == STAGES["connecting"]:
                 ride["attempts"] += 1
+            if label == "First picture sent to TFT":
+                ride["first"] = at if ride["first"] is None else min(ride["first"], at)
+            if label == "TFT connection failed":
+                if phase:
+                    label = "TFT session failed during " + phase
+                phase = None
+            elif label in ("TFT session ended", "Bluetooth setup failed", "Bluetooth ready"):
+                phase = None
+            elif label in TFT_PHASES:
+                phase = TFT_PHASES[label]
+            event = dict(at=at, label=label, warning=warning)
             ride["warnings"] += int(warning)
-            ride["total"] += 1
-            if len(ride["events"]) < LIMIT:
-                ride["events"].append(dict(at=at, label=label, warning=warning))
-    for ride in boots.values():
-        ride["events"].sort(key=lambda event: event["at"], reverse=True)
-    return list(boots.values())
+            ride["events"].append(event)
+            if warning and label.startswith(("USB ", "Bluetooth ", "TFT ", "CarPlay ", "Phone ")):
+                ride["last_warning"] = event
+            if label == "Phone connected to dongle":
+                ride["links"]["USB"] = dict(event, label="USB dongle connected")
+                ride["links"]["iPhone"] = event
+            elif label.startswith(("USB ", "No USB")):
+                ride["links"]["USB"] = event
+            elif label.startswith(("Phone ", "CarPlay picture")):
+                ride["links"]["iPhone"] = event
+            elif label in TFT_PHASES or label.startswith(("Bluetooth ", "TFT ")):
+                ride["links"]["TFT"] = event
+        ride["total"] = len(ride["events"])
+        ride["key_count"] = len(ride["keys"])
+        ride["events"] = ride["events"][-LIMIT:][::-1]
+        ride["keys"] = ride["keys"][-KEY_LIMIT:][::-1]
+        result.append(ride)
+    return result
 
 
 def snapshot(run):
@@ -102,7 +182,7 @@ def snapshot(run):
     try:
         current = BOOT.read_text().strip().replace("-", "")
         lines = run("journalctl", "-r", "-n", "1500", "--no-pager", "--quiet", "-o", "json",
-                    "--output-fields=MESSAGE,_TRANSPORT", "_SYSTEMD_UNIT=tftpush.service",
+                    "--output-fields=MESSAGE,_TRANSPORT,_SYSTEMD_INVOCATION_ID", "_SYSTEMD_UNIT=tftpush.service",
                     "+", "_TRANSPORT=kernel", "PRIORITY=0", "PRIORITY=1", "PRIORITY=2",
                     "PRIORITY=3", "PRIORITY=4", timeout=2)
     except (OSError, UnicodeError, subprocess.SubprocessError):
