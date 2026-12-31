@@ -170,7 +170,17 @@ sont entièrement connectés (Bluetooth, puis Wi-Fi). Si le symbole Wi-Fi cligno
 la navigation reste grisée au bout de 5 minutes, voyez
 [En cas de problème](#en-cas-de-problème) avant d'aller plus loin.
 
-**Une fois que ça marche, verrouillez le jumelage.** Sur la carte, dans `bmw-carplay.txt`,
+**Une fois que ça marche, verrouillez le jumelage.** Sur le Wi-Fi de la maison, ouvrez
+**Device settings → Bluetooth → Pin a paired TFT**. Sélectionnez votre moto à l’aide des
+quatre derniers caractères de son adresse Bluetooth. Appuyez sur **Save changes**, puis
+redémarrez le Pi à l’arrêt. Le Pi enregistre l’adresse du TFT et désactive les nouveaux
+jumelages. Pour changer de moto, choisissez **No pin**, enregistrez et redémarrez le Pi.
+Le jumelage automatique sera rétabli sans effacer le jumelage existant.
+
+La liste comprend les écrans BMW et ICC jumelés ainsi que le TFT mémorisé ou configuré
+s’il est toujours jumelé. Fermez puis rouvrez **Bluetooth** pour actualiser la liste.
+
+Vous pouvez aussi modifier `bmw-carplay.txt` sur la carte. Dans ce fichier,
 mettez `PAIRING=off` et `TFT_ADDR=` suivi de l'adresse Bluetooth de votre moto (sur le Pi,
 `bluetoothctl devices Paired` l'affiche). Aucun autre appareil ne peut
 alors se jumeler avec le boîtier, même juste après son démarrage.

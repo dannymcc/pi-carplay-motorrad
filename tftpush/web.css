@@ -44,6 +44,8 @@ summary svg { color: var(--cyan); width: 20px }
 summary:after { content: ""; margin: -4px 5px 0 auto; border: solid var(--muted); border-width: 0 2px 2px 0; width: 8px; height: 8px; transform: rotate(45deg) }
 details[open] summary:after { transform: rotate(225deg) }
 details .grid { margin-top: 0 }
+#pin-note { margin: 8px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5 }
+select:disabled, input:disabled { opacity: .7 }
 .actions { padding-top: 20px; gap: 12px; flex-wrap: wrap }
 #notice { flex-basis: 100% }
 #reboot, #sync-time { display: flex; gap: 8px; align-items: center; padding: 12px 18px; font-weight: 650 }

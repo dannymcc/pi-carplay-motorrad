@@ -20,11 +20,12 @@ import tempfile
 import threading
 import time
 
-from . import __version__, cards, web_health, wifi
-from .auto import Bluez, parse_config
+from . import __version__, bt, cards, web_health, wifi
+from .auto import Bluez, normalise_addr, parse_config
 from .daynight import parse_location
 
 CONFIG = Path("/boot/firmware/bmw-carplay.txt")
+REMEMBERED = Path("/var/lib/tftpush/tft-address")
 STATE = Path("/var/lib/tftpush-web")
 UPDATE_LOCK = Path("/var/lib/tftpush/update/lock")
 CHOICES = {
@@ -36,7 +37,7 @@ CHOICES = {
     "AUTO_UPDATE": ("on", "any", "off"),
     "RTC": ("auto", "off"),
 }
-FIELDS = (*CHOICES, "BT_NAME", "LOCATION", "CARPLAY_STALE", "PAIRING_WINDOW")
+FIELDS = (*CHOICES, "TFT_PIN", "BT_NAME", "LOCATION", "CARPLAY_STALE", "PAIRING_WINDOW")
 _LOCK = threading.Lock()
 _KEY = secrets.token_bytes(32)
 
@@ -71,8 +72,46 @@ def password(cfg):
     return None
 
 
+def pin_id(address):
+    # Use a service-local selection ID. Never accept a browser-supplied address.
+    return hmac.digest(_KEY, b"tft:" + address.encode(), "sha256").hex()
+
+
 def settings(cfg):
-    return {k: cfg.get(k, "on") for k in FIELDS}
+    values = {k: cfg.get(k, "on") for k in FIELDS}
+    address = normalise_addr(cfg["TFT_ADDR"])
+    values["TFT_PIN"] = pin_id(address) if address and cfg["PAIRING"] == "off" else ""
+    return values
+
+
+async def paired_tfts(configured):
+    """Read existing bonds only. Never scan, connect to a bike or change trust."""
+    try:
+        remembered = normalise_addr(REMEMBERED.read_text())
+    except (OSError, UnicodeError):
+        remembered = None
+    async with asyncio.timeout(2):
+        bluez = await Bluez.connect()
+        try:
+            if not await bluez.owner():
+                raise ConnectionError("Bluetooth unavailable")
+            paired = await bluez.paired()
+        finally:
+            bluez.bus.disconnect()
+    return {pin_id(addr): addr for _, address, name, _ in paired
+            if (addr := normalise_addr(address)) and
+            (addr in (remembered, configured) or bt.TFT_NAME_RE.match(name or ""))}
+
+
+class PairingsUnavailable(Exception):
+    pass
+
+
+def pin_choices(cfg):
+    try:
+        return asyncio.run(paired_tfts(normalise_addr(cfg["TFT_ADDR"])))
+    except Exception as exc:
+        raise PairingsUnavailable from exc
 
 
 def revision(raw):
@@ -82,7 +121,8 @@ def revision(raw):
 
 def edit(raw, changes):
     text = raw.decode("utf-8-sig")
-    current = settings(parse_config(text))
+    config = parse_config(text)
+    current = settings(config)
     if not isinstance(changes, dict) or not changes.keys() <= current.keys():
         raise ValueError("Unknown setting.")
     for key, value in changes.items():
@@ -100,6 +140,25 @@ def edit(raw, changes):
         cfg = current | changes
         if cfg["CARPLAY_NIGHT"] == "auto" and not parse_location(cfg["LOCATION"]):
             raise ValueError("Automatic dark mode needs a latitude and longitude.")
+
+    if "TFT_PIN" in changes:
+        changes = changes.copy()
+        selected = changes.pop("TFT_PIN")
+        mode = "off" if selected else "auto"
+        if changes.get("PAIRING", mode) != mode:
+            raise ValueError("Pinning requires pairing off. Unpin to return to automatic pairing.")
+        if selected:
+            address = pin_choices(config).get(selected)
+            if not address:
+                raise ValueError("This TFT is no longer paired. Reopen Bluetooth and try again.")
+        elif current["TFT_PIN"]:
+            address = ""
+        else:
+            raise ValueError("No TFT is pinned.")
+        current["TFT_ADDR"] = config["TFT_ADDR"]
+        changes.update(TFT_ADDR=address, PAIRING=mode)
+    elif current["TFT_PIN"] and changes.get("PAIRING", "off") != "off":
+        raise ValueError("Unpin the TFT before changing pairing mode.")
 
     # Last assignment wins. Keep comments, other settings, BOM and line endings intact.
     newline = "\r\n" if "\r\n" in text else "\n"
@@ -302,6 +361,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.update(host, raw, received_ns)
             if self.path == "/api":
                 return self.reply(200, dict(settings=settings(cfg), version=__version__, revision=revision(raw)))
+            if self.path == "/pairings":
+                choices = pin_choices(cfg)
+                return self.reply(200, {"tfts": [{"id": key, "suffix": addr[-5:]}
+                                                  for key, addr in choices.items()]})
             if self.path == "/clock":
                 return self.reply(200, {"unix_ms": clock_ms()})
             if self.path == "/health":
@@ -316,6 +379,8 @@ class Handler(BaseHTTPRequestHandler):
                 file, mime = assets[self.path]
                 return self.reply(200, Path(__file__).with_name(file).read_bytes(), mime + "; charset=utf-8")
             return self.reply(404, {"error": "Page not found."})
+        except PairingsUnavailable:
+            return self.reply(503, {"error": "Cannot check paired TFTs. Try again later."})
         except FileExistsError:
             return self.reply(409, {"error": "Settings changed elsewhere. Reload before saving."})
         except (OSError, UnicodeError):

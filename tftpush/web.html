@@ -24,34 +24,43 @@
     <h2><svg viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 12h11m4 0h3M3 18h6m4 0h8"/><circle cx="9" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="11" cy="18" r="2"/></svg>
       Device settings</h2>
     <fieldset disabled>
-      <div class="grid">
-        <label>Small map zoom
-          <select name="ZOOM"><option value="small">Small</option><option value="normal">Normal</option><option value="large">Large</option></select>
-        </label>
-        <label>Map position
-          <select name="SMALL_NAV_VIEW"><option value="left">Left</option><option value="center">Centre</option><option value="right">Right</option></select>
-        </label>
-        <label>Appearance
-          <select name="CARPLAY_NIGHT"><option value="0">Light</option><option value="1">Dark</option><option value="auto">Automatic</option></select>
-        </label>
-        <label>CarPlay audio
-          <select name="CARPLAY_AUDIO"><option value="on">On</option><option value="off">Off</option></select>
-        </label>
-        <label id="location" hidden>Latitude, longitude for sunrise and sunset
-          <input name="LOCATION" placeholder="51.51, -0.13" maxlength="48">
-        </label>
-      </div>
-      <details>
+      <details name="settings" open>
+        <summary><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="3"/><path d="M8 21h8m-4-3v3M6 8h4m-4 4h2m7-4 3 3-3 3"/></svg>CarPlay</summary>
+        <div class="grid">
+          <label>Small map zoom
+            <select name="ZOOM"><option value="small">Small</option><option value="normal">Normal</option><option value="large">Large</option></select>
+          </label>
+          <label>Map position
+            <select name="SMALL_NAV_VIEW"><option value="left">Left</option><option value="center">Centre</option><option value="right">Right</option></select>
+          </label>
+          <label>Appearance
+            <select name="CARPLAY_NIGHT"><option value="0">Light</option><option value="1">Dark</option><option value="auto">Automatic</option></select>
+          </label>
+          <label>CarPlay audio
+            <select name="CARPLAY_AUDIO"><option value="on">On</option><option value="off">Off</option></select>
+          </label>
+          <label id="location" hidden>Latitude, longitude for sunrise and sunset
+            <input name="LOCATION" placeholder="51.51, -0.13" maxlength="48">
+          </label>
+        </div>
+      </details>
+      <details name="settings">
         <summary><svg viewBox="0 0 24 24"><path d="m5 6 13 12-6 4V2l6 4L5 18"/></svg>Bluetooth</summary>
         <div class="grid">
           <label class="both">Device name<input name="BT_NAME" required maxlength="40"></label>
+          <div class="both">
+            <label>Pin a paired TFT
+              <select name="TFT_PIN" aria-describedby="pin-note"><option value="">No pin</option></select>
+            </label>
+            <p id="pin-note" role="status"></p>
+          </div>
           <label>Pairing mode
             <select name="PAIRING"><option value="auto">Automatic</option><option value="always">Always visible</option><option value="off">Off</option></select>
           </label>
           <label>Pairing window (s)<input name="PAIRING_WINDOW" type="number" min="0" max="99999" required></label>
         </div>
       </details>
-      <details>
+      <details name="settings">
         <summary><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M10 10h4v4h-4z"/></svg>System</summary>
         <div class="grid">
           <label>Check for updates

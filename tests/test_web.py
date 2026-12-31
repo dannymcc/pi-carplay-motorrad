@@ -365,7 +365,7 @@ def test_reboot_can_retry_on_failure_and_only_queues_once(client):
     assert web.CONFIG.read_text() == CONF
 
 
-def test_web_requests_during_carplay_video_and_keys(client):
+def test_web_requests_during_carplay_video_and_keys(client, paired_adapter):
     """Concurrent HTTPS and fake dongle -> decoder -> mySPIN -> fake TFT."""
     pytest.importorskip("av")
     from tftpush import session
@@ -386,8 +386,12 @@ def test_web_requests_during_carplay_video_and_keys(client):
         assert client("/clock", clock_data(client))[0] == 409
         assert client("/errors")[0] == 200
         assert client("/health")[0] == 200
-        assert client("/api", {"revision": data["revision"], "changes": {"ZOOM": "large"}})[0] == 200
-        assert json.loads(client()[1])["settings"]["ZOOM"] == "large"
+        pin = json.loads(client("/pairings")[1])["tfts"][0]["id"]
+        changes = {"ZOOM": "large", "TFT_PIN": pin}
+        assert client("/api", {"revision": data["revision"], "changes": changes})[0] == 200
+        saved = json.loads(client()[1])["settings"]
+        assert saved["ZOOM"] == "large" and saved["TFT_PIN"] == pin and saved["PAIRING"] == "off"
+        paired_adapter.set_adapter.assert_not_awaited()
 
     async def run():
         tft = FakeMySpinTft(width=1280, height=480, frames_wanted=16, request_every=0.05,
@@ -459,3 +463,84 @@ def test_parallel_page_load_rechecks_home_without_overlapping_nmcli(client, monk
     assert probe.call_count == len(urls)
     probe.side_effect = lambda: None
     assert client("/health")[0] == 403
+
+
+@pytest.fixture
+def paired_adapter(tmp_path, monkeypatch):
+    monkeypatch.setattr(web, "REMEMBERED", tmp_path / "tft-address")
+    adapter = AsyncMock(bus=Mock())
+    adapter.owner.return_value = ":1.2"
+    adapter.paired.return_value = [
+        ("/bike", "AA:BB:CC:DD:EE:FF", "BMW Motorrad 123", True),
+        ("/bike2", "10:20:30:40:50:60", "ICC 42", True),
+        ("/phone", "11:22:33:44:55:66", "Personal phone", True),
+    ]
+    monkeypatch.setattr(web.Bluez, "connect", AsyncMock(return_value=adapter))
+    return adapter
+
+
+def test_pin_and_unpin_existing_bond_only_on_save(client, paired_adapter):
+    raw = (CONF + "# Bike\nTFT_ADDR=\nPAIRING=auto\n").replace("\n", "\r\n").encode()
+    web.CONFIG.write_bytes(raw)
+    assert client("/pairings", Authorization="")[0] == 401
+    assert client("/pairings", Host="another")[0] == 403
+    old = json.loads(client()[1])
+    assert old["settings"]["TFT_PIN"] == ""
+    paired_adapter.paired.assert_not_awaited()
+    status, result = client("/pairings")
+    tfts = json.loads(result)["tfts"]
+    assert status == 200 and [t["suffix"] for t in tfts] == ["EE:FF", "50:60"]
+    assert not any(value in result for value in [b"AA:BB", b"Motorrad", b"Personal", b"phone", b"55:66"])
+    assert web.CONFIG.read_bytes() == raw
+    pin = tfts[0]["id"]
+    body = {"revision": old["revision"], "changes": {"TFT_PIN": pin, "PAIRING": "off"}}
+    assert client(body=body)[0] == 200
+    assert web.CONFIG.read_bytes() == raw.replace(b"TFT_ADDR=", b"TFT_ADDR=AA:BB:CC:DD:EE:FF").replace(
+        b"PAIRING=auto", b"PAIRING=off")
+    assert client(body=body)[0] == 409
+    status, result = client()
+    assert b"AA:BB:CC" not in result
+    saved = json.loads(result)
+    assert saved["settings"]["TFT_PIN"] == pin
+    assert saved["settings"]["PAIRING"] == "off"
+    assert paired_adapter.bus.disconnect.call_count == 2
+    paired_adapter.set_adapter.assert_not_awaited()
+    paired_adapter.remove.assert_not_awaited()
+    paired_adapter.paired.side_effect = TimeoutError()
+    assert client("/pairings")[0] == 503
+    assert client(body={"revision": saved["revision"], "changes": {"PAIRING": "always"}})[0] == 400
+    assert client(body={"revision": saved["revision"], "changes": {"TFT_PIN": ""}})[0] == 200
+    assert web.CONFIG.read_bytes() == raw
+
+
+def test_pin_revalidates_bond_and_rejects_arbitrary_addresses(client, paired_adapter):
+    revision = json.loads(client()[1])["revision"]
+    pin = json.loads(client("/pairings")[1])["tfts"][0]["id"]
+    for changes in [{"TFT_ADDR": "AA:BB:CC:DD:EE:FF"}, {"TFT_PIN": "AA:BB:CC:DD:EE:FF"},
+                    {"TFT_PIN": web.pin_id("11:22:33:44:55:66")}, {"TFT_PIN": pin, "PAIRING": "always"},
+                    {"TFT_PIN": ""}, {"TFT_PIN": []}]:
+        assert client(body={"revision": revision, "changes": changes})[0] == 400
+    paired_adapter.paired.return_value = []
+    request = {"revision": revision, "changes": {"TFT_PIN": pin, "ZOOM": "large"}}
+    assert client(body=request)[0] == 400
+    paired_adapter.owner.return_value = None
+    assert client(body=request)[0] == 503
+    assert web.CONFIG.read_text() == CONF
+
+
+def test_remembered_tft_requires_existing_pairing(client, paired_adapter):
+    web.REMEMBERED.write_text("aa-bb-cc-dd-ee-ff\n")
+    paired_adapter.paired.return_value = []
+    assert json.loads(client("/pairings")[1]) == {"tfts": []}
+    paired_adapter.paired.return_value = [("/bike", "AA:BB:CC:DD:EE:FF", "", True)]
+    assert json.loads(client("/pairings")[1])["tfts"][0]["suffix"] == "EE:FF"
+
+
+def test_manual_address_unchanged_when_saving_other_fields(client, paired_adapter):
+    raw = CONF + "TFT_ADDR=aa-bb-cc-dd-ee-ff\nPAIRING=off\n"
+    web.CONFIG.write_text(raw)
+    current = json.loads(client()[1])
+    assert current["settings"]["TFT_PIN"]
+    assert client(body={"revision": current["revision"], "changes": {"ZOOM": "small"}})[0] == 200
+    assert web.CONFIG.read_text() == raw + "ZOOM=small\n"
+    paired_adapter.paired.assert_not_awaited()

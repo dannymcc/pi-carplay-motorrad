@@ -7,7 +7,12 @@ const dialog = document.querySelector("#reboot-dialog");
 const notice = document.querySelector("#notice");
 const refresh = document.querySelector("#refresh");
 const events = document.querySelector("#events");
+const pin = form.elements.TFT_PIN;
+const pinNote = document.querySelector("#pin-note");
+const bluetooth = pin.closest("details");
 let original, revision;
+let checking = false;
+let pairingError = false;
 
 async function request(path, options) {
   const response = await fetch(path, options);
@@ -22,10 +27,62 @@ function message(text, state = "") {
 }
 
 function changes() {
-  return Object.fromEntries([...new FormData(form)].filter(([key, value]) => original[key] !== value));
+  const fields = new FormData(form);
+  // The mode is locked while a pin is selected, so FormData omits it.
+  fields.set("PAIRING", form.elements.PAIRING.value);
+  fields.set("TFT_PIN", pin.value);
+  fields.set("PAIRING_WINDOW", form.elements.PAIRING_WINDOW.value);
+  return Object.fromEntries([...fields].filter(([key, value]) => original[key] !== value));
+}
+
+function updatePin() {
+  const removing = !pin.value && original.TFT_PIN;
+  form.elements.PAIRING.disabled = Boolean(pin.value || removing);
+  form.elements.PAIRING_WINDOW.disabled = Boolean(pin.value);
+  pin.disabled = pin.options.length === 1;
+  if (checking) pinNote.textContent = "Checking existing pairings…";
+  else if (removing) pinNote.textContent = "Saving will restore automatic pairing on the next boot.";
+  else if (pairingError) pinNote.textContent = "Pairings unavailable. Reopen Bluetooth to try again.";
+  else if (pin.value) pinNote.textContent = "Only this TFT will be used after reboot. Choose No pin to allow automatic pairing.";
+  else if (pin.disabled) pinNote.textContent = "Pair your bike first, then reopen Bluetooth to see it here.";
+  else pinNote.textContent = "Choose your bike by the last four characters of its Bluetooth address. Pinning turns off new pairings after reboot.";
+}
+
+async function loadPairings() {
+  if (!original || checking) return;
+  checking = true;
+  updatePin();
+  try {
+    const {tfts} = await request("/pairings");
+    const selected = pin.value;
+    pin.replaceChildren(new Option("No pin", ""));
+    for (const tft of tfts) pin.add(new Option("TFT · " + tft.suffix, tft.id));
+    if (selected && !tfts.some(tft => tft.id === selected)) {
+      pin.add(new Option(selected === original.TFT_PIN ? "Saved TFT (unavailable)" : "TFT no longer paired", selected));
+    }
+    pin.value = selected;
+    pairingError = false;
+  } catch {
+    pairingError = true;
+  } finally {
+    checking = false;
+    updatePin();
+  }
+}
+
+for (const section of form.querySelectorAll("details")) {
+  section.addEventListener("toggle", () => {
+    if (!section.open) return;
+    // Older browsers lack support for exclusive details groups.
+    for (const other of form.querySelectorAll("details[open]")) {
+      if (other !== section) other.open = false;
+    }
+    if (section === bluetooth) loadPairings();
+  });
 }
 
 function update() {
+  updatePin();
   const automatic = form.elements.CARPLAY_NIGHT.value === "auto";
   document.querySelector("#location").hidden = !automatic;
   form.elements.LOCATION.required = automatic;
@@ -42,18 +99,22 @@ async function load() {
     for (const [key, value] of Object.entries(original)) {
       const field = form.elements[key];
       if (field instanceof HTMLSelectElement && ![...field.options].some(o => o.value === value)) {
-        field.add(new Option("Custom (" + value + ")", value));
+        field.add(new Option(field === pin ? "Saved TFT" : "Custom (" + value + ")", value));
       }
       field.value = value;
     }
     fieldset.disabled = false;
     update();
+    if (bluetooth.open) loadPairings();
   } catch (error) {
     message("Could not load settings. Check your connection and reload.", "error");
   }
 }
 
-form.addEventListener("input", () => {
+form.addEventListener("input", e => {
+  if (e.target === pin) {
+    form.elements.PAIRING.value = pin.value ? "off" : original.TFT_PIN ? "auto" : original.PAIRING;
+  }
   update();
   message(saveButton.disabled ? "Settings apply on the next boot." : "Save your changes before rebooting.");
 });

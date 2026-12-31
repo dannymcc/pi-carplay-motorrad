@@ -162,7 +162,16 @@ fully connected (Bluetooth, then Wi-Fi). If the Wi-Fi symbol keeps flashing or t
 navigation stays greyed out after 5 minutes, see
 [If something doesn't work](#if-something-doesnt-work) before going further.
 
-**Once it works, lock the pairing.** On the card, in `bmw-carplay.txt`, set `PAIRING=off`
+**Once it works, lock the pairing.** On home Wi-Fi, open **Device settings → Bluetooth →
+Pin a paired TFT**. Select the bike by the last four characters of its Bluetooth address.
+Choose **Save changes**, then reboot the Pi when parked. This saves the TFT address and
+turns off new pairing. To change bikes, select **No pin**, save and reboot to restore
+automatic pairing. Your existing Bluetooth bond stays on the Pi.
+
+The list includes paired BMW and ICC displays and the paired TFT the Pi remembers or
+has configured. If you just paired, close and reopen **Bluetooth** to refresh the list.
+
+You can also edit `bmw-carplay.txt` on the card. Set `PAIRING=off`
 and `TFT_ADDR=` to your bike's Bluetooth address (on the Pi,
 `bluetoothctl devices Paired` shows it). Then no other device can pair with the box, even
 right after it starts.
