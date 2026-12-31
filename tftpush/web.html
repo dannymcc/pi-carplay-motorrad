@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10081d">
+  <title>Pi CarPlay · BMW Motorrad</title>
+  <link rel="icon" href="/logo.png">
+  <link rel="stylesheet" href="/web.css">
+  <script defer src="/web.js"></script>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1><img src="/logo.png" alt="Pi CarPlay">BMW Motorrad</h1>
+    <div class="status">
+      <svg viewBox="0 0 24 24"><path d="M2 8q10-9 20 0M5.5 12q6.5-6 13 0M9 16q3-3 6 0M12 20h.01"/></svg>
+      Home Wi-Fi <span id="version"></span>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <form>
+    <h2><svg viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 12h11m4 0h3M3 18h6m4 0h8"/><circle cx="9" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="11" cy="18" r="2"/></svg>
+      Device settings</h2>
+    <fieldset disabled>
+      <div class="grid">
+        <label>Small map zoom
+          <select name="ZOOM"><option value="small">Small</option><option value="normal">Normal</option><option value="large">Large</option></select>
+        </label>
+        <label>Map position
+          <select name="SMALL_NAV_VIEW"><option value="left">Left</option><option value="center">Centre</option><option value="right">Right</option></select>
+        </label>
+        <label>Appearance
+          <select name="CARPLAY_NIGHT"><option value="0">Light</option><option value="1">Dark</option><option value="auto">Automatic</option></select>
+        </label>
+        <label>CarPlay audio
+          <select name="CARPLAY_AUDIO"><option value="on">On</option><option value="off">Off</option></select>
+        </label>
+        <label id="location" hidden>Latitude, longitude for sunrise and sunset
+          <input name="LOCATION" placeholder="51.51, -0.13" maxlength="48">
+        </label>
+      </div>
+      <details>
+        <summary><svg viewBox="0 0 24 24"><path d="m5 6 13 12-6 4V2l6 4L5 18"/></svg>Bluetooth</summary>
+        <div class="grid">
+          <label class="both">Device name<input name="BT_NAME" required maxlength="40"></label>
+          <label>Pairing mode
+            <select name="PAIRING"><option value="auto">Automatic</option><option value="always">Always visible</option><option value="off">Off</option></select>
+          </label>
+          <label>Pairing window (s)<input name="PAIRING_WINDOW" type="number" min="0" max="99999" required></label>
+        </div>
+      </details>
+      <details>
+        <summary><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M10 10h4v4h-4z"/></svg>System</summary>
+        <div class="grid">
+          <label>Check for updates
+            <select name="AUTO_UPDATE"><option value="on">Home Wi-Fi &amp; Ethernet</option><option value="any">Any network</option><option value="off">Never</option></select>
+          </label>
+          <label>Battery clock
+            <select name="RTC"><option value="auto">Auto-detect</option><option value="off">Off</option></select>
+          </label>
+          <label class="both">Frozen picture warning (s)<input name="CARPLAY_STALE" type="number" min="0" max="99999" required></label>
+        </div>
+      </details>
+      <div class="actions">
+        <button type="submit" disabled>Save changes</button>
+        <span id="notice" role="status">Settings apply on the next boot.</span>
+      </div>
+    </fieldset>
+  </form>
+  <aside>
+    <h2><svg viewBox="0 0 24 24"><path d="M3 12h4l3-9 4 18 3-9h4"/></svg>Recent errors
+      <button id="refresh" type="button" aria-label="Refresh errors" title="Refresh errors"><svg viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg></button>
+    </h2>
+    <p class="caption">Latest warnings and errors, including previous rides</p>
+    <div id="events" aria-live="polite">Checking logs…</div>
+  </aside>
+</main>
+</body>
+</html>

@@ -80,6 +80,25 @@ sort (il vous le demande d'abord, sur l'écran de la moto). La moto, elle, n'en 
    `WIFI_COUNTRY` est le code à deux lettres de votre pays : `CA`, `FR`, `BE`, `CH`, `US`, …
 4. Éjectez la carte.
 
+### Page de réglages facultative sur le Wi-Fi de la maison
+
+Avant d’éjecter la carte, renseignez `WEB_PASSWORD=` dans `bmw-carplay.txt`. Ajoutez cette
+ligne si nécessaire. Choisissez un mot de passe unique de 12 à 128 caractères ASCII
+imprimables, différent de ceux du Wi-Fi et du Pi. Laissez la valeur vide pour désactiver
+la page. Toute personne ayant la carte peut lire ce fichier.
+
+Après le démarrage à la maison, cherchez l’adresse IPv4 du Pi dans votre routeur.
+Sur le même réseau, ouvrez `https://<IP-du-Pi>/` avec le nom **pi** et le mot de passe
+de la page. Le Pi crée son propre certificat. Avant de saisir le mot de passe, comparez
+son empreinte SHA-256 à celle de `sudo tftpush-status` via une connexion SSH de confiance.
+La page est accessible uniquement sur le premier profil Wi-Fi. Elle se ferme quand la
+moto prend le contrôle de cette interface et revient à la reconnexion au Wi-Fi de la maison.
+
+Réglez la carte, l’apparence, le son, le Bluetooth, les mises à jour, l’horloge et l’alerte
+d’image figée. **Save changes** enregistre les réglages sur la carte. Redémarrez le Pi
+à l’arrêt pour les appliquer. Actualisez les erreurs sans perdre vos modifications.
+Les identifiants réseau et les réglages avancés restent dans le fichier texte.
+
 ## Étape 5 : assemblez le boîtier
 
 1. Glissez la carte microSD dans la fente **sous** le Pi.

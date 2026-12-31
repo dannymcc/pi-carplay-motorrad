@@ -2,7 +2,7 @@
 # small "bootfs" partition that Windows, macOS and Linux can all open), then boot the Pi.
 # It is read at every boot. Lines starting with # are ignored.
 
-# --- Home Wi-Fi (optional: only for SSH and updates; the bike link does not need it) ---
+# --- Home Wi-Fi (optional: for SSH, settings and updates; the bike link does not need it) ---
 # Two-letter country code; the Wi-Fi radio stays off without one.
 WIFI_COUNTRY=@WIFI_COUNTRY@
 WIFI_SSID=@WIFI_SSID@
@@ -10,6 +10,11 @@ WIFI_PASSWORD=@WIFI_PASSWORD@
 # A second network, for example your phone's hotspot for SSH at the bike.
 WIFI2_SSID=
 WIFI2_PASSWORD=
+
+# --- Local settings page (optional) ---
+# Set a separate password (12-128 printable ASCII characters) to enable HTTPS on home
+# Wi-Fi. Open https://<Pi-IP>/ and sign in as pi. Leave blank to disable the page.
+WEB_PASSWORD=
 
 # --- Updates ---
 # on:  at power-up on the home Wi-Fi above, download a new release from GitHub, then ask

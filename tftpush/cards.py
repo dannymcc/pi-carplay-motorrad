@@ -44,7 +44,10 @@ def font(size: int) -> ImageFont.ImageFont:
             return ImageFont.truetype(name, max(8, size))
         except OSError:
             continue
-    return ImageFont.load_default()
+    try:
+        return ImageFont.load_default(size=max(8, size))
+    except TypeError:  # Pillow before 10.1
+        return ImageFont.load_default()
 
 
 def _lerp(a, b, t):
@@ -204,6 +207,11 @@ def _wrap(text: str, size: int, max_w: float) -> list[str]:
     return lines
 
 
+def wordmark(product: str, size: int) -> Image.Image:
+    return _sheared_text(product.upper(), size, WHITE, max(3, size // 9),
+                         gradient=[(0.0, (255, 245, 150)), (0.5, YELLOW), (1.0, (255, 110, 60))])
+
+
 def render(card: Card, w: int, h: int) -> Image.Image:
     img = backdrop(w, h).copy()
     wide = w / h > 1.6
@@ -215,8 +223,7 @@ def render(card: Card, w: int, h: int) -> Image.Image:
     # --- brand + title ----------------------------------------------------------------
     brand_area = w * (0.42 if wide else 0.9)
     bsize = _fit(card.product.upper(), int(unit * (0.21 if wide else 0.15)), brand_area, 0.12)
-    brand = _sheared_text(card.product.upper(), bsize, WHITE, max(3, bsize // 9),
-                          gradient=[(0.0, (255, 245, 150)), (0.5, YELLOW), (1.0, (255, 110, 60))])
+    brand = wordmark(card.product, bsize)
     tsize = _fit(card.title, int(unit * (0.095 if wide else 0.075)), brand_area, 0.1)
     title = _sheared_text(card.title, tsize, WHITE, max(2, tsize // 7), shear=0.12)
 

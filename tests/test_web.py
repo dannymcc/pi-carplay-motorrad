@@ -1,0 +1,240 @@
+"""Real TLS and boot-file writes on loopback, with simulated NetworkManager and journal."""
+import base64
+from http.client import HTTPSConnection
+from ipaddress import IPv4Interface
+import json
+from pathlib import Path
+import shutil
+import socket
+import ssl
+import subprocess
+import threading
+from unittest.mock import Mock
+
+import pytest
+
+from tftpush import web
+
+SECRET = "example-access-code"
+CONF = f"WEB_PASSWORD={SECRET}\nWIFI_PASSWORD=super-private\nWIFI2_PASSWORD=phone-secret\n"
+
+
+@pytest.mark.parametrize("profile", [
+    "", "bmw-carplay-wifi2:802-11-wireless:activated:wlan0",
+    "bmw-carplay-wifi:802-11-wireless:activating:wlan0",
+    "bmw-carplay-wifi:802-3-ethernet:activated:eth0",
+    "Wi-Fi Direct:p2p:activated:p2p-wlan0-0",
+])
+def test_no_other_network(monkeypatch, profile):
+    monkeypatch.setattr(web, "command", Mock(return_value=profile))
+    assert web.home_address() is None
+
+
+def test_home_ip_and_lease_loss(monkeypatch):
+    active = "other:ethernet:activated:eth0\nbmw-carplay-wifi:802-11-wireless:activated:wlan1"
+    cmd = Mock(side_effect=[active, "2: wlan1 inet 192.0.2.15/24 brd 192.0.2.255",
+                            active, "", active, "bad", active, OSError()])
+    monkeypatch.setattr(web, "command", cmd)
+    assert web.home_address() == ("wlan1", IPv4Interface("192.0.2.15/24"))
+    assert "wlan1" in cmd.call_args.args
+    for _ in range(3):
+        assert web.home_address() is None
+
+
+def test_password_must_be_separate_and_explicit(monkeypatch, tmp_path):
+    path = tmp_path / "boot"
+    monkeypatch.setattr(web, "CONFIG", path)
+    network = Mock(return_value=None)
+    monkeypatch.setattr(web, "home_address", network)
+    for val in ["", "abc", "super-private", "phone-secret", "👀" * 14, "a" * 129]:
+        path.write_text(CONF + f"WEB_PASSWORD={val}\n")
+        web.main()
+    network.assert_not_called()
+    path.write_text(CONF)
+    web.main()
+    network.assert_called_once()
+
+
+def test_edit_keeps_unchanged_bytes_and_daemon_can_read_it():
+    raw = b'\xef\xbb\xbfZoom=small\r\n# My box\r\n zoom ="normal"\r\nWIFI_PASSWORD=a=b#c'
+    assert web.edit(raw, {"ZOOM": "normal"}) == raw
+    updated = web.edit(raw, {"ZOOM": "large", "BT_NAME": "Ride", "CARPLAY_NIGHT": "auto",
+                            "LOCATION": "51,-0.1"})
+    assert updated.startswith(raw.replace(b'"normal"', b'large') + b"\r\nBT_NAME=Ride\r\n")
+    assert web.parse_config(updated.decode())["ZOOM"] == "large"
+    assert web.edit(b"ZOOM=small", {"ZOOM": "large"}) == b"ZOOM=large"
+    assert web.edit(b"", {"RTC": "off"}) == b"RTC=off\n"
+
+
+@pytest.mark.parametrize("changes", [
+    {"WIFI_PASSWORD": "new"}, {"WEB_PASSWORD": "attempt"}, {"CARPLAY_AUDIO_CMD": "ignored"},
+    {"ZOOM": "tiny"}, {"BT_NAME": "test\nNEW=1"}, {"BT_NAME": ""}, {"BT_NAME": '"bad"'},
+    {"PAIRING_WINDOW": -1}, {"PAIRING_WINDOW": "100000"}, {"CARPLAY_STALE": "1.2"},
+    {"LOCATION": "91,30"}, {"CARPLAY_NIGHT": "auto"}, {"LOCATION": ""}, [], None,
+])
+def test_reject_bad_edits(changes):
+    initial = b"CARPLAY_NIGHT=auto\nLOCATION=50,3\n" if changes == {"LOCATION": ""} else b""
+    with pytest.raises(ValueError):
+        web.edit(initial, changes)
+
+
+def test_atomic_save_failure_and_race(monkeypatch, tmp_path):
+    path = tmp_path / "boot"
+    path.write_bytes(b"ZOOM=large")
+    with pytest.raises(FileExistsError):
+        web.save(path, b"ZOOM=normal", {"ZOOM": "small"})
+    monkeypatch.setattr(web.os, "replace", Mock(side_effect=OSError("read-only")))
+    with pytest.raises(OSError):
+        web.save(path, path.read_bytes(), {"ZOOM": "small"})
+    assert path.read_bytes() == b"ZOOM=large" and list(tmp_path.iterdir()) == [path]
+    assert web.save(path, b"ZOOM=large", {}) == b"ZOOM=large"
+
+
+def test_journal_levels_bad_records_and_secrets(monkeypatch):
+    cfg = web.parse_config(CONF)
+    def entry(message, priority=6):
+        return json.dumps(dict(MESSAGE=message, PRIORITY=str(priority), __REALTIME_TIMESTAMP="1000000"))
+    lines = ["invalid", "{}", entry([1, 2]), entry("tftpush INFO ready"), entry("network", 4),
+             entry("tftpush.auto WARNING " + SECRET + " super-private phone-secret"),
+             entry("tftpush ERROR PIN 9182"), entry("tftpush-update: BAD SIGNATURE"),
+             entry("USB lost", 3), entry("tftpush.auto CRITICAL " + "x" * 999)]
+    cmd = Mock(side_effect=["\n".join(lines), "\n".join(lines * 6), OSError()])
+    monkeypatch.setattr(web, "command", cmd)
+    events = web.recent_errors(cfg)
+    assert [e["level"] for e in events] == ["WARNING", "WARNING", "ERROR", "ERROR", "ERROR", "CRITICAL"]
+    assert events[1]["message"] == "[hidden] [hidden] [hidden]"
+    assert "9182" not in str(events) and len(events[-1]["message"]) == 360
+    assert len(web.recent_errors(cfg)) == 20
+    assert web.recent_errors(cfg) is None
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    if not shutil.which("openssl") or not hasattr(socket, "SO_BINDTODEVICE"):
+        pytest.skip("requires Linux with openssl")
+    path = tmp_path / "settings"
+    path.write_text(CONF)
+    monkeypatch.setattr(web, "CONFIG", path)
+    monkeypatch.setattr(web, "command", Mock(return_value=""))
+    home = ("lo", IPv4Interface("127.0.0.1/8"))
+    monkeypatch.setattr(web, "home_address", lambda: home)
+    web.tls_context(tmp_path, str(home[1].ip))
+    tls = web.tls_context(tmp_path, str(home[1].ip))
+    context = ssl.create_default_context(cafile=str(tmp_path / "cert.pem"))
+    with web.WebServer(home, tls, 0) as server:
+        assert server.socket.getsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, 16) == b"lo\0"
+        assert server.verify_request(None, ("127.0.0.5", 8080))
+        assert not server.verify_request(None, ("192.0.2.50", 8080))
+        thread = threading.Thread(target=server.serve_forever, args=(0.02,))
+        thread.start()
+
+        def request(url="/api", body=None, **headers):
+            conn = HTTPSConnection(server.host, context=context, timeout=4)
+            defaults = {"Authorization": "Basic " + base64.b64encode(f"pi:{SECRET}".encode()).decode(),
+                        "Origin": "https://" + server.host, "Content-Type": "application/json"}
+            data = json.dumps(body) if body is not None and not isinstance(body, str) else body
+            conn.request("GET" if data is None else "POST", url, data, defaults | headers)
+            reply = conn.getresponse()
+            content = reply.read()
+            conn.close()
+            assert reply.getheader("Cache-Control") == "no-store"
+            assert not any(x.encode() in content for x in [SECRET, "super-private", "phone-secret"])
+            return reply.status, content
+        try:
+            yield request
+        finally:
+            server.shutdown()
+            thread.join(5)
+
+
+def test_authenticated_page_and_network_change(client, monkeypatch):
+    for resource in ["/", "/api", "/errors", "/web.js", "/web.css", "/logo.png", "/sunset.jpg", "/mobile.jpg"]:
+        assert client(resource, Authorization="")[0] == 401
+        status, content = client(resource)
+        assert status == 200 and content
+        if resource == "/":
+            assert b"Pi CarPlay" in content
+    assert client("/other")[0] == 404
+    assert client(Host="not-the-pi")[0] == 403
+    monkeypatch.setattr(web, "home_address", lambda: None)
+    assert client()[0] == 403
+
+
+def test_authenticated_save_reload_and_reject_stale_tabs(client):
+    data = json.loads(client()[1])
+    assert set(data["settings"]) == set(web.FIELDS)
+    request = dict(revision=data["revision"], changes={"ZOOM": "large", "PAIRING_WINDOW": "60"})
+    assert client(body=request, Origin="https://other.invalid")[0] == 403
+    assert client(body=request, **{"Content-Type": "text/plain"})[0] == 403
+    assert client(body=request, Authorization="")[0] == 401
+    assert client(body=request | {"changes": {"ZOOM": "invalid"}})[0] == 400
+    for invalid in ["[", [], "x" * 4100]:
+        assert client(body=invalid)[0] == 400
+    assert web.CONFIG.read_text() == CONF
+    status, saved = client(body=request)
+    assert status == 200
+    new = json.loads(client()[1])
+    assert new["revision"] == json.loads(saved)["revision"] != data["revision"]
+    assert new["settings"]["ZOOM"] == "large"
+    assert client(body=request)[0] == 409
+    assert web.CONFIG.read_text() == CONF + "ZOOM=large\nPAIRING_WINDOW=60\n"
+    web.CONFIG.unlink()
+    assert client()[0] == 503
+
+
+def test_dispatcher_follows_home_connections_only(tmp_path):
+    hook = Path(__file__).resolve().parents[1] / "image/rootfs/etc/NetworkManager/dispatcher.d/91-tftpush-web"
+    stub = tmp_path / "systemctl"
+    stub.write_text('#!/bin/sh\necho "$@"\n')
+    stub.chmod(0o755)
+
+    def dispatch(event, name="bmw-carplay-wifi"):
+        return subprocess.check_output([hook, "wlan0", event], text=True,
+                                       env=dict(PATH=str(tmp_path), CONNECTION_ID=name)).strip()
+
+    assert dispatch("up", "bmw-carplay-wifi2") == dispatch("dns-change") == ""
+    assert dispatch("dhcp4-change") == dispatch("up") == "restart --no-block tftpush-web.service"
+    assert dispatch("down") == "stop --no-block tftpush-web.service"
+
+
+def test_service_starts_on_home_address_only(tmp_path, monkeypatch):
+    path = tmp_path / "settings"
+    path.write_text(CONF)
+    monkeypatch.setattr(web, "CONFIG", path)
+    home = ("wlan0", IPv4Interface("192.0.2.5/24"))
+    monkeypatch.setattr(web, "home_address", lambda: home)
+    tls = Mock()
+    monkeypatch.setattr(web, "tls_context", tls)
+    from unittest.mock import MagicMock
+    server = MagicMock()
+    monkeypatch.setattr(web, "WebServer", server)
+    web.main()
+    tls.assert_called_once_with(web.STATE, str(home[1].ip))
+    server.assert_called_once_with(home, tls.return_value)
+    server.return_value.__enter__.return_value.serve_forever.assert_called_once()
+
+
+def test_web_in_update_package(tmp_path):
+    import tarfile
+    root = Path(__file__).resolve().parents[1]
+    subprocess.run(["bash", root / "tools/make-update-pkg.sh", tmp_path], check=True)
+    with tarfile.open(tmp_path / "auto-update.pkg") as pkg:
+        for suffix in ["html", "css", "js", "py"]:
+            asset = f"tftpush/web.{suffix}"
+            assert pkg.extractfile(f"./app/{asset}").read() == (root / asset).read_bytes()
+        assert pkg.getmember("./rootfs/etc/systemd/system/tftpush-web.service")
+        hook = pkg.getmember("./rootfs/etc/NetworkManager/dispatcher.d/91-tftpush-web")
+        assert hook.mode & 0o111 == 0o111
+        assert not any("bmw-carplay.txt" in f for f in pkg.getnames())
+
+
+def test_network_command_output_and_address_filter(monkeypatch, tmp_path):
+    for name, response in [
+        ("nmcli", "bmw-carplay-wifi:802-11-wireless:activated:wlan0"),
+        ("ip", "2: wlan0 inet 0.0.0.0/32\n2: wlan0 inet 192.0.2.50/24"),
+    ]:
+        tool = tmp_path / name
+        tool.write_text("#!/bin/sh\necho '" + response + "'\n")
+        tool.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert web.home_address() == ("wlan0", IPv4Interface("192.0.2.50/24"))

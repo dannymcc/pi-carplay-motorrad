@@ -77,6 +77,25 @@ asks you first, on the bike's screen). The bike itself doesn't need it.
    `WIFI_COUNTRY` is your country's two-letter code: `CA`, `US`, `FR`, `DE`, `GB`, …
 4. Eject the card.
 
+### Optional settings page on home Wi-Fi
+
+Before ejecting the card, set `WEB_PASSWORD=` in `bmw-carplay.txt` to a unique password
+of 12–128 printable ASCII characters. Add the line if it's missing. Leave it blank to
+disable the page. Use a different password from either Wi-Fi network or the Pi login.
+Anyone with the card can read this file.
+
+After booting at home, find the Pi's IPv4 address in your router's connected devices.
+Open `https://<Pi-IP>/` from the same network and sign in as **pi** with the web password.
+The Pi creates its own certificate. Before entering your password, check its SHA-256
+fingerprint against the one printed by `sudo tftpush-status` over a trusted SSH connection.
+The page is available only on the first Wi-Fi profile. When the bike takes over that radio,
+the page closes until home Wi-Fi reconnects.
+
+Change map framing, appearance, audio, Bluetooth, updates, the clock or the frozen picture
+warning. **Save changes** writes to the card. Restart the Pi when parked to apply them.
+Refresh the error list to see the latest warnings and errors without losing edits.
+Network credentials and advanced settings stay in the text file.
+
 ## Step 5: Put the box together
 
 1. Slide the microSD card into the slot **under** the Pi.
