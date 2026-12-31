@@ -105,6 +105,18 @@ When parked, disconnect the bike and choose **Reboot Pi**, then **Reboot now** t
 the settings. The dashboard blocks reboots if it detects a bike link, a connected
 Bluetooth device or an update in progress. Reload the page when home Wi-Fi reconnects.
 
+**Reboot required** stays visible after a dashboard save, even if you close the
+page or reconnect to Wi-Fi. The reminder clears on the next boot. It uses an empty
+file in RAM and does not track manual edits to the boot file.
+
+**System → Export settings** downloads the saved CarPlay options, built-in background,
+clock and update preferences, frozen-picture timeout and named Wonder Wheel actions
+as JSON. Wi-Fi, passwords, Bluetooth settings, location, photos and raw commands
+stay on the device. Choose **Import settings**, review the differences and tap
+**Apply to form**. Check your settings, then **Save changes** or reload to discard.
+Set your own location if you import automatic appearance. Unsupported files are
+rejected before changing the form.
+
 Before taking the card out, park and disconnect the bike. Choose **System → Shut down Pi**
 and confirm. As with reboot, the dashboard checks Bluetooth, bike Wi-Fi and updates first.
 Wait for the Pi to finish shutting down before removing power. Losing the page alone
@@ -118,6 +130,11 @@ unchanged. The usual battery clock save policy still applies.
 
 **Device health** shows the service and restart count, Bluetooth, Carlinkit USB detection,
 iPhone and TFT status, network time, CPU temperature, voltage warnings, uptime and build.
+The two SD readings show free and total space for the system and boot partitions.
+Low space means less than 10% free, capped at a 1 GiB warning threshold. The panel
+also flags read-only filesystems and relevant kernel warnings found since boot.
+These checks run on demand and cannot predict card failure.
+
 **Power supply** shows **Low voltage** for a recent active warning and **Low earlier**
 for a dip detected since boot. The Pi reports warnings rather than a voltage in volts.
 Firmware samples refresh every 30 seconds. A short dip may also appear in the kernel log.
@@ -138,8 +155,8 @@ The selected boot shows the last recorded events for the TFT, USB and phone, plu
 last connection warning even after a successful retry. A failed TFT attempt is labelled
 with its last observed stage when available. That tells you where to look, but the
 journal may be incomplete. **Handlebar inputs** shows the latest 24 received events
-before mapping. For example, look for `WHEEL+` or `UP` to decide which control to
-reverse. Press and release count separately. The download includes these events.
+before mapping. Look for `WHEEL+` or `UP` to see how your TFT reports a roll.
+Press and release count separately. The download includes these events.
 
 **Display → TFT background** changes the status screens while waiting for CarPlay. Pick Neon
 sunset, Alpine dawn, Northern lights or Midnight, or choose a JPEG, PNG or WebP file.
@@ -228,9 +245,9 @@ Keep the iPhone's Wi-Fi and Bluetooth on: wireless CarPlay needs both.
 
 | Handlebar control | In CarPlay |
 | --- | --- |
-| UP / DOWN | Next / previous item |
-| RIGHT | Select |
-| LEFT | Back (hold it: home screen) |
+| Roll up / down | Next / previous item |
+| Push left / right | Back / Select |
+| Hold left / right | Home / hold Select |
 
 - CarPlay shows on **both** navigation screens, the big wide one and the small square
   box, and follows you when you switch between them.
@@ -242,7 +259,13 @@ Use **Device settings → Controls** on home Wi-Fi, or edit `bmw-carplay.txt` on
 `bootfs` with the Pi switched off. Both use the same `KEYMAP` line. The file
 works with the web page disabled. Save your changes and reboot to apply them.
 
-To reverse the Wonder Wheel, set the active line to
+[**Controls**](docs/wonder-wheel.png) shows the six gestures above. **Reverse scrolling** reverses both
+input pairs (`WHEEL+` and `WHEEL-`, `UP` and `DOWN`) together. Changing either
+roll assigns that direction to both input types. **Separate** means the two
+inputs have different assignments in the file. Other edits preserve them.
+Check **Ride history → Handlebar inputs** to see what the TFT sends.
+
+To reverse only rotation events, set the active line to
 
 ```ini
 KEYMAP=WHEEL+=left,WHEEL-=right
@@ -263,8 +286,9 @@ KEYMAP=WHEEL+=left,WHEEL-=right,UP=left,DOWN=right,RIGHT_LONG=siri
 - `left` and `right` move to the previous and next item. `prev` and `next` change media
   tracks. See the boot file for the other actions. Keys mapped to `back` share
   `BACK_LONG` unless you give them their own hold, such as `LEFT_LONG=home`.
-- To reset, leave `KEYMAP=` empty or choose **Restore default controls** and **Save changes**.
-  The dashboard preserves file-only commands when editing other buttons.
+- Choose **Reset Wonder Wheel** and **Save changes** to clear just the six gestures.
+  To clear all overrides, including separate OK, Back and shared hold actions,
+  leave `KEYMAP=` empty.
 
 ## Updates
 

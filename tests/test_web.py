@@ -4,6 +4,7 @@ import base64
 from http.client import HTTPSConnection
 from ipaddress import IPv4Interface
 import json
+import os
 from pathlib import Path
 import shutil
 import socket
@@ -115,6 +116,7 @@ def client(tmp_path, monkeypatch):
         pytest.skip("requires Linux with openssl")
     path = tmp_path / "settings"
     path.write_text(CONF)
+    monkeypatch.setattr(web, "REBOOT_MARKER", tmp_path / "reboot-required")
     monkeypatch.setattr(web, "CONFIG", path)
     monkeypatch.setattr(web, "command", Mock(return_value=""))
     monkeypatch.setattr(web.backgrounds, "PHOTO", tmp_path / "background.jpg")
@@ -149,6 +151,7 @@ def client(tmp_path, monkeypatch):
             assert reply.getheader("Cache-Control") == "no-store"
             assert not any(x.encode() in content for x in [SECRET, "super-private", "phone-secret"])
             return reply.status, content
+        request.url = "https://" + server.host
         try:
             yield request
         finally:
@@ -423,7 +426,8 @@ def test_web_requests_during_carplay_video_and_keys(client, paired_adapter):
 
     asyncio.run(asyncio.wait_for(run(), 20))
     assert [call.args[:2] for call in web.command.call_args_list] == [
-        ("journalctl", "-r"), ("systemctl", "show"), ("busctl", "--auto-start=no"), ("journalctl", "-k"), ("journalctl", "-r")]
+        ("journalctl", "-r"), ("systemctl", "show"), ("busctl", "--auto-start=no"), ("journalctl", "-k"),
+        ("journalctl", "-k"), ("journalctl", "-r")]
 
 
 def test_health_is_read_only_authenticated_and_cached(client, monkeypatch):
@@ -714,3 +718,86 @@ def test_shutdown_is_explicit_authenticated_and_exclusive(client):
     assert web.command.call_count == 2
     web.command.assert_called_with("systemctl", "--no-block", "poweroff")
     assert web.CONFIG.read_text() == CONF
+
+
+def test_reboot_reminder_follows_successful_writes_and_survives_reconnect(client):
+    data = json.loads(client()[1])
+    assert not data["rebootRequired"]
+    for value, status in (("invalid", 400), (data["settings"]["ZOOM"], 200), ("large", 200)):
+        code, reply = client(body=dict(revision=data["revision"], changes={"ZOOM": value}))
+        assert code == status
+        if status == 200:
+            assert json.loads(reply)["rebootRequired"] == (value == "large")
+        assert json.loads(client()[1])["rebootRequired"] == (value == "large")
+    assert web.REBOOT_MARKER.read_bytes() == b""
+    with web.WebServer(web.home_address(), None, 0) as restarted:
+        assert restarted.reboot_required
+    web.REBOOT_MARKER.unlink()  # /run is cleared on reboot
+    with web.WebServer(web.home_address(), None, 0) as rebooted:
+        assert not rebooted.reboot_required
+
+
+def test_replacing_only_the_photo_needs_reboot(client, monkeypatch):
+    monkeypatch.setattr(web, "bike_idle", AsyncMock(return_value=True))
+    initial = CONF + "TFT_BACKGROUND=custom\n"
+    web.CONFIG.write_text(initial)
+    assert client("/photo", photo_request(client))[0] == 200
+    assert web.CONFIG.read_text() == initial
+    assert json.loads(client()[1])["rebootRequired"]
+
+
+@pytest.mark.skipif(not os.getenv("TFTPUSH_CHROMIUM"), reason="set TFTPUSH_CHROMIUM for the Playwright test")
+def test_mobile_wheel_and_settings_transfer(client):
+    playwright = pytest.importorskip("playwright.sync_api")
+    web.CONFIG.write_text(CONF + "BT_NAME=Private\nLOCATION=51,-2\nKEYMAP=UP=42,OK=next,RIGHT_LONG=siri\n")
+    with playwright.sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=os.environ["TFTPUSH_CHROMIUM"])
+        page = browser.new_page(ignore_https_errors=True, http_credentials={"username": "pi", "password": SECRET},
+                                viewport={"width": 375, "height": 667}, is_mobile=True, has_touch=True)
+        page.set_default_timeout(5000)
+        page.goto(client.url)
+        page.tap("#tab-controls")
+        assert page.locator("#bindings select:visible").count() == 6
+        assert page.input_value("#gesture-roll-up") == "custom"
+        assert page.input_value("#gesture-hold-right") == "siri"
+        assert page.is_hidden("#reboot-required")
+        page.select_option("#gesture-push-left", "home")
+        page.tap("button[type=submit]")
+        page.wait_for_selector("#notice.saved")
+        assert "UP=42,OK=next,RIGHT_LONG=siri,LEFT=home" in web.CONFIG.read_text()
+        page.reload()
+        page.wait_for_selector("#reboot-required")
+        page.tap("#tab-system")
+        with page.expect_download() as download:
+            page.tap("#export-settings")
+        data = json.loads(download.value.path().read_text())
+        assert data["settings"]["MAP_LEFT"] == "home"
+        assert not {"MAP_UP", "BT_NAME", "LOCATION", "TFT_PIN", "WEB_PASSWORD", "WIFI_PASSWORD",
+                    "PAIRING", "PAIRING_WINDOW", "WIFI2_PASSWORD"} & data["settings"].keys()
+
+        def choose(settings):
+            contents = json.dumps(dict(data, settings=settings)).encode()
+            page.set_input_files("#settings-file", dict(name="settings.json", mimeType="application/json",
+                                                       buffer=contents))
+
+        choose({"ZOOM": "small", "WEB_PASSWORD": "different-password"})
+        page.locator("#transfer-note", has_text="Incompatible").wait_for()
+        assert page.is_disabled("button[type=submit]")
+        initial = web.CONFIG.read_bytes()
+        changes = {"ZOOM": "large", "MAP_RIGHT_LONG": "playpause"}
+        choose(changes)
+        page.tap("#cancel-import")
+        assert page.is_disabled("button[type=submit]")
+        choose(changes)
+        page.tap("#confirm-import")
+        assert page.is_disabled("#reboot") and web.CONFIG.read_bytes() == initial
+        page.tap("#tab-controls")
+        assert page.input_value("#gesture-hold-right") == "playpause"
+        page.tap("#reverse-wheel")
+        page.tap("button[type=submit]")
+        page.wait_for_selector("#notice.saved")
+        config = web.parse_config(web.CONFIG.read_text())
+        assert config["ZOOM"] == "large" and config["WEB_PASSWORD"] == SECRET
+        assert web.overrides(config["KEYMAP"]) == {"LEFT": "home", "RIGHT_LONG": "playpause", "OK": "next",
+                                                   "WHEEL+": "left", "UP": "left", "WHEEL-": "right", "DOWN": "right"}
+        browser.close()

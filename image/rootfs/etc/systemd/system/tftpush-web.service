@@ -10,6 +10,10 @@ Environment=LC_ALL=C
 ExecStart=/usr/bin/python3 -m tftpush.web
 StateDirectory=tftpush-web
 StateDirectoryMode=0700
+# Keep the empty reboot reminder through Wi-Fi disconnects, until power-off.
+RuntimeDirectory=tftpush-web
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
 UMask=0077
 Restart=on-failure
 RestartSec=10

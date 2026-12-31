@@ -36,6 +36,7 @@ function message(text, state = "") {
 
 function changes() {
   const fields = new FormData(form);
+  for (const [key, value] of Object.entries(mapped)) fields.set(key, value);
   // The mode is locked while a pin is selected, so FormData omits it.
   fields.set("PAIRING", form.elements.PAIRING.value);
   fields.set("TFT_PIN", pin.value);
@@ -107,73 +108,164 @@ tabs.forEach((tab, index) => {
 // Both the form and hand edits use one KEYMAP. Empty fields inherit the
 // device defaults. A file-only command stays untouched until explicitly edited.
 const bindings = document.querySelector("#bindings");
-const pickerControl = document.querySelector("#control-picker");
+const reminder = document.querySelector("#reboot-required");
 const actions = {
   left: "Previous item", right: "Next item", select: "Select", back: "Back",
   home: "Home", siri: "Siri", up: "Nudge up", down: "Nudge down",
   playpause: "Play / pause", play: "Play", pause: "Pause", prev: "Previous track",
   next: "Next track", accept: "Answer call", reject: "Reject call", none: "No action"
 };
-const buttons = {UP: "Up", DOWN: "Down", LEFT: "Left", RIGHT: "Right", OK: "OK", BACK: "Back"};
 const defaults = {"WHEEL+": "right", "WHEEL-": "left", UP: "right", DOWN: "left",
                   LEFT: "back", RIGHT: "select", OK: "select", BACK: "back"};
-function binding(key, title) {
+const wheelKeys = [
+  ["Roll up", "WHEEL+", "UP"], ["Roll down", "WHEEL-", "DOWN"],
+  ["Push left", "LEFT"], ["Push right", "RIGHT"],
+  ["Hold left", "LEFT_LONG"], ["Hold right", "RIGHT_LONG"]
+];
+const reverse = document.querySelector("#reverse-wheel");
+const mappingNote = document.querySelector("#mapping-note");
+const mapped = {};
+const action = key => mapped["MAP_" + key] || defaults[key];
+function assign(keys, value) {
+  for (const key of keys) mapped["MAP_" + key] = value;
+}
+
+const gestures = wheelKeys.map(([title, ...keys]) => {
   const label = document.createElement("label");
   label.textContent = title;
   const field = document.createElement("select");
-  field.name = "MAP_" + key;
-  field.add(new Option(actions[defaults[key]] || "Default", ""));
+  const first = keys[0];
+  field.id = "gesture-" + title.toLowerCase().replace(" ", "-");
+  field.add(new Option("", ""));
   for (const [value, name] of Object.entries(actions)) {
-    if (value !== defaults[key]) field.add(new Option(name, value));
+    if (value !== defaults[first]) field.add(new Option(name, value));
   }
+  field.addEventListener("input", () => assign(keys, field.value));
   label.append(field);
   bindings.append(label);
-}
-binding("WHEEL+", "Clockwise");
-binding("WHEEL-", "Anticlockwise");
-for (const [key, title] of Object.entries(buttons)) {
-  pickerControl.add(new Option(title, key));
-  binding(key, title + " · Tap");
-  binding(key + "_LONG", title + " · Hold");
-}
-function showBindings() {
-  const chosen = pickerControl.value;
-  for (const field of bindings.querySelectorAll("select")) {
-    const key = field.name.slice(4);
-    field.parentElement.hidden = chosen === "WHEEL" ? !key.startsWith("WHEEL") : key !== chosen && key !== chosen + "_LONG";
-  }
-  document.querySelector("#hold-help").hidden = chosen === "WHEEL";
-}
-pickerControl.addEventListener("change", showBindings);
-showBindings();
-const control = key => form.elements["MAP_" + key];
-const action = key => control(key).value || defaults[key];
-const directions = [
-  [document.querySelector("#reverse-wheel"), "WHEEL+", "WHEEL-"],
-  [document.querySelector("#reverse-arrows"), "UP", "DOWN"]
-];
-for (const [toggle, plus, minus] of directions) {
-  toggle.addEventListener("input", () => {
-    control(plus).value = toggle.checked ? "left" : "";
-    control(minus).value = toggle.checked ? "right" : "";
-  });
-}
+  return {keys, field};
+});
+
+reverse.addEventListener("input", () => {
+  assign(gestures[0].keys, reverse.checked ? "left" : "");
+  assign(gestures[1].keys, reverse.checked ? "right" : "");
+});
 
 function updateControls() {
-  for (const [toggle, plus, minus] of directions) {
-    toggle.checked = action(plus) === "left" && action(minus) === "right";
-    toggle.indeterminate = !toggle.checked && !(action(plus) === "right" && action(minus) === "left");
+  let custom = false;
+  for (const {keys, field} of gestures) {
+    const key = keys[0];
+    const tap = action(key.replace("_LONG", ""));
+    const inherited = tap === "back" ? actions[action("BACK_LONG") || "home"] || "File action"
+                    : tap === "select" ? "Hold select" : "No hold";
+    const mixed = keys.some(k => action(k) !== action(key));
+    const file = mixed || action(key) === "custom";
+    custom ||= file;
+    field.options[0].text = actions[defaults[key]] || (tap === "back" ? inherited + " · Auto" : inherited);
+    // Never turn two different file bindings into one unless the rider edits this gesture.
+    const option = field.querySelector('[value="custom"]');
+    if (file && !option) field.add(new Option(mixed ? "Separate" : "File action", "custom"));
+    if (!file) option?.remove();
+    field.value = file ? "custom" : action(key) === defaults[key] ? "" : action(key);
   }
-  for (const key of Object.keys(buttons)) {
-    const tap = action(key);
-    const hold = tap === "back" ? (key === "BACK" ? "home" : control("BACK_LONG").value || "home")
-               : key === "OK" && tap === "select" ? "siri" : "";
-    control(key + "_LONG").options[0].text = actions[hold] ? "Auto · " + actions[hold] : "Default";
-  }
+  const rolls = gestures.slice(0, 2).map(({field}) => field.value);
+  reverse.checked = rolls[0] === "left" && rolls[1] === "right";
+  reverse.indeterminate = !reverse.checked && rolls.some(Boolean);
+  mappingNote.hidden = !custom;
 }
 document.querySelector("#reset-controls").addEventListener("click", () => {
-  for (const field of bindings.querySelectorAll("select")) field.value = "";
+  for (const {keys} of gestures) assign(keys, "");
   bindings.dispatchEvent(new Event("input", {bubbles:true}));
+});
+
+// Only portable, non-identifying settings. Capture the stock choices before
+// load() adds any values that came from a hand-edited boot file.
+const portable = new Map();
+for (const key of ["ZOOM", "SMALL_NAV_VIEW", "CARPLAY_NIGHT", "CARPLAY_AUDIO", "PHONE_ICONS",
+                   "TFT_BACKGROUND", "AUTO_UPDATE", "RTC", "CARPLAY_STALE"]) {
+  const field = form.elements[key];
+  const choices = field.options && [...field.options].filter(o => o.value !== "custom");
+  portable.set(key, {
+    title: field.labels[0].firstChild.textContent.trim(),
+    label: value => choices ? choices.find(o => o.value === value)?.text
+                            : /^[0-9]{1,5}$/.test(value) ? value + " s" : undefined
+  });
+}
+for (const [title, ...keys] of wheelKeys) {
+  for (const key of keys) {
+    portable.set("MAP_" + key, {
+      title: keys.length > 1 ? title + " (" + key + ")" : title,
+      label: value => value === "" ? "Default" : Object.hasOwn(actions, value) ? actions[value] : undefined
+    });
+  }
+}
+const transferNote = document.querySelector("#transfer-note");
+const transferHelp = transferNote.textContent;
+const settingsFile = document.querySelector("#settings-file");
+const importButton = document.querySelector("#import-settings");
+const importDialog = document.querySelector("#import-dialog");
+const summary = document.querySelector("#import-summary");
+let proposed;
+function transferable(key, value) {
+  return typeof value === "string" && !form.elements[key]?.disabled && portable.get(key)?.label(value);
+}
+
+document.querySelector("#export-settings").addEventListener("click", () => {
+  const settings = Object.fromEntries(Object.entries(original).filter(([key, value]) => transferable(key, value)));
+  downloadText(JSON.stringify({format: "pi-carplay-settings-v1", settings}, null, 2),
+               "pi-carplay-settings.json", "application/json");
+});
+importButton.addEventListener("click", () => settingsFile.click());
+settingsFile.addEventListener("change", async () => {
+  const file = settingsFile.files[0];
+  settingsFile.value = "";
+  if (!file) return;
+  try {
+    if (file.size > 16384) throw Error();
+    const data = JSON.parse(await file.text());
+    if (data?.format !== "pi-carplay-settings-v1" || Object.keys(data).length !== 2 ||
+        !data.settings || typeof data.settings !== "object" || Array.isArray(data.settings)) throw Error();
+    const entries = Object.entries(data.settings);
+    if (!entries.length || entries.some(([key, value]) => !transferable(key, value))) throw Error();
+    if (fieldset.disabled || Object.keys(changes()).length) {
+      transferNote.textContent = "Save or discard current edits before importing.";
+      return;
+    }
+    proposed = entries.filter(([key, value]) => value !== original[key]);
+    if (!proposed.length) {
+      transferNote.textContent = "These settings already match this Pi.";
+      return;
+    }
+    summary.replaceChildren();
+    for (const [key, value] of proposed) {
+      const {title, label} = portable.get(key);
+      const term = document.createElement("dt");
+      const change = document.createElement("dd");
+      term.textContent = title;
+      change.textContent = (label(original[key]) || "Custom") + " → " + label(value);
+      summary.append(term, change);
+    }
+    importDialog.showModal();
+  } catch {
+    transferNote.textContent = "Incompatible settings file. Choose a Pi CarPlay JSON export supported by this build.";
+  }
+});
+document.querySelector("#cancel-import").addEventListener("click", () => importDialog.close());
+document.querySelector("#confirm-import").addEventListener("click", () => {
+  importDialog.close();
+  for (const [key, value] of proposed) {
+    if (key.startsWith("MAP_")) mapped[key] = value;
+    else form.elements[key].value = value;
+  }
+  update();
+  transferNote.textContent = "Settings added to the form. Save changes to apply or reload to discard.";
+  if (form.elements.LOCATION.required && !form.elements.LOCATION.value) {
+    selectTab(document.querySelector("#tab-carplay"));
+    form.elements.LOCATION.focus();
+    message("Enter a location for automatic appearance before saving.");
+  } else {
+    message("Review your imported settings before saving.");
+  }
 });
 
 function update() {
@@ -183,13 +275,14 @@ function update() {
   document.querySelector("#location").hidden = !automatic;
   form.elements.LOCATION.required = automatic;
   saveButton.disabled = Object.keys(changes()).length === 0;
-  reboot.disabled = shutdown.disabled = !saveButton.disabled;
+  importButton.disabled = reboot.disabled = shutdown.disabled = !saveButton.disabled;
 }
 
 async function load() {
   try {
     const data = await request("/api");
     original = data.settings;
+    reminder.hidden = !data.rebootRequired;
     document.querySelector("#phone-icons").hidden = !data.phoneIcons;
     form.elements.PHONE_ICONS.disabled = !data.phoneIcons;
     hasPhoto = Boolean(data.hasPhoto);
@@ -197,16 +290,13 @@ async function load() {
     revision = data.revision;
     document.querySelector("#version").textContent = "v" + data.version;
     for (const [key, value] of Object.entries(original)) {
+      if (key.startsWith("MAP_")) {
+        mapped[key] = value;
+        continue;
+      }
       const field = form.elements[key];
       if (field instanceof HTMLSelectElement && ![...field.options].some(o => o.value === value)) {
-        if (bindings.contains(field)) {
-          // Explicit file defaults and raw commands can be retained or cleared.
-          const option = new Option(actions[value] || "Custom (file)", value);
-          option.hidden = Boolean(actions[value]);
-          field.add(option);
-        } else {
-          field.add(new Option(field === pin ? "Saved TFT" : "Custom (" + value + ")", value));
-        }
+        field.add(new Option(field === pin ? "Saved TFT" : "Custom (" + value + ")", value));
       }
       field.value = value;
     }
@@ -220,7 +310,7 @@ async function load() {
 }
 
 form.addEventListener("input", e => {
-  if (e.target === pickerControl) return;
+  if (e.target === settingsFile) return;
   if (e.target === pin) {
     form.elements.PAIRING.value = pin.value ? "off" : original.TFT_PIN ? "auto" : original.PAIRING;
   }
@@ -244,12 +334,11 @@ form.addEventListener("submit", async e => {
     });
     revision = data.revision;
     Object.assign(original, edits);
-    for (const option of bindings.querySelectorAll('option[value="custom"]')) {
-      if (!option.selected) option.remove();
-    }
+    reminder.hidden = !data.rebootRequired;
     if (upload) hasPhoto = true;
     resetPhoto();
     if (!display.hidden) showArt();
+    transferNote.textContent = transferHelp;
     message("Saved. Reboot the Pi to apply your settings.", "saved");
   } catch (error) {
     message(error.message || "Could not save. Check home Wi-Fi and retry.", "error");
@@ -390,6 +479,16 @@ function uptime(seconds) {
   return days ? days + "d " + hours + "h" : hours ? hours + "h " + minutes + "m" : minutes + "m";
 }
 
+function diskReading(title, disk) {
+  if (!disk) return [title, null, "idle"];
+  const size = bytes => bytes >= 2 ** 30 ? Number((bytes / 2 ** 30).toFixed(1)) + " GiB"
+                                : Math.floor(bytes / 2 ** 20) + " MiB";
+  const low = disk.free < Math.min(disk.total / 10, 2 ** 30);
+  const prefix = disk.readOnly ? "Read-only · " : low ? "Low · " : "";
+  return [title + " · " + size(disk.total), prefix + size(disk.free) + " free",
+          disk.readOnly || !disk.free ? "bad" : low ? "warn" : "ok"];
+}
+
 function readings(data) {
   const temp = data.temperature;
   return [
@@ -403,6 +502,9 @@ function readings(data) {
     ["Power supply", data.power, data.power === "Normal" ? "ok" : data.power === "Low earlier" ? "warn" : "bad"],
     ["Uptime", uptime(data.uptime)],
     ["Build", data.build],
+    diskReading("System SD", data.storage?.system),
+    diskReading("Boot SD", data.storage?.boot),
+    ...(data.storage?.warning ? [["Filesystem", "Warning this boot", "bad"]] : []),
   ];
 }
 
@@ -441,9 +543,9 @@ async function loadHealth() {
   }
 }
 
-function downloadText(report, filename) {
+function downloadText(report, filename, type = "text/plain;charset=utf-8") {
   const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([report], {type: "text/plain;charset=utf-8"}));
+  link.href = URL.createObjectURL(new Blob([report], {type}));
   link.download = filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);

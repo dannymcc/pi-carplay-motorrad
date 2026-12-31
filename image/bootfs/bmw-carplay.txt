@@ -67,7 +67,9 @@ CARPLAY_STALE=60
 
 # --- Handlebar controls (no dashboard required) ---
 # Edit the ONE active KEYMAP line below. Leave it empty for the defaults.
-# Reverse only the Wonder Wheel
+# The dashboard groups WHEEL+ with UP and WHEEL- with DOWN for scrolling.
+# Push LEFT to go back or RIGHT to select. Hold LEFT for Home.
+# Reverse only rotation events
 # KEYMAP=WHEEL+=left,WHEEL-=right
 # Reverse Up/Down instead if the bike keeps wheel rotation for volume
 # KEYMAP=UP=left,DOWN=right

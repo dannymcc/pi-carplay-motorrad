@@ -1,5 +1,6 @@
 """Read-only snapshots for the home dashboard. No device opens or radio discovery."""
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -121,6 +122,39 @@ def power_status(run):
     return "Normal" if alarm is False or bits is not None else None
 
 
+MOUNTINFO = Path("/proc/self/mountinfo")
+
+
+def storage(run):
+    """Space on the two image partitions and signs of trouble this boot."""
+    result = {}
+    try:
+        mounts = MOUNTINFO.read_text().splitlines()
+    except (OSError, UnicodeError):
+        mounts = []
+    for name, path in (("system", "/"), ("boot", "/boot/firmware")):
+        # ProtectSystem=strict makes / read-only inside our unit. Read the
+        # underlying superblock flags, not the unit's per-mount restrictions.
+        for line in reversed(mounts):
+            mount, _, fs = line.partition(" - ")
+            if mount.split()[4:5] != [path] or len(fs.split()) < 3:
+                continue
+            flags = fs.split()[2].split(",")
+            try:
+                stat = os.statvfs(path)
+            except OSError:
+                break
+            result[name] = dict(free=stat.f_bavail * stat.f_frsize,
+                                total=stat.f_blocks * stat.f_frsize, readOnly="ro" in flags)
+            break
+    # No filenames or device identifiers leave the Pi.
+    pattern = (r"EXT4-fs (error|warning)|FAT-fs .*([Ee]rror|read-only|not properly unmounted|corrupt)|"
+               r"I/O error.*mmcblk|mmc[0-9]+: (error|timeout|Timeout)")
+    last = probe(run, "journalctl", "-k", "-b", "--no-pager", "-n", "1", "-o", "cat", "-g", pattern)
+    result["warning"] = bool(re.search(pattern, last))
+    return result
+
+
 def snapshot(run):
     unit = probe(run, "systemctl", "show", "tftpush.service", "-p", "ActiveState,InvocationID,NRestarts")
     props = dict(line.split("=", 1) for line in unit.splitlines() if "=" in line)
@@ -135,4 +169,4 @@ def snapshot(run):
     return dict(version=__version__, service=service, restarts=int(restarts) if re.fullmatch(r"\d{1,9}", restarts) else None,
                 bluetooth=bluetooth(run), dongle=usb, phone=phone, tft=tft,
                 temperature=thermal.read_temp(), power=power_status(run), synced=daynight.clock_synced(),
-                uptime=int(time.clock_gettime(time.CLOCK_BOOTTIME)), build=build_id())
+                uptime=int(time.clock_gettime(time.CLOCK_BOOTTIME)), build=build_id(), storage=storage(run))

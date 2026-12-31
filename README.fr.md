@@ -105,6 +105,16 @@ les réglages. La page bloque le redémarrage si elle détecte une liaison avec 
 appareil Bluetooth connecté ou une mise à jour en cours. Rechargez la page au retour du
 Wi-Fi.
 
+**Reboot required** reste visible après l’enregistrement, même en cas de
+reconnexion au Wi-Fi. Ce rappel en mémoire vive disparaît au prochain démarrage.
+
+**System → Export settings** télécharge un fichier JSON avec les réglages CarPlay,
+le fond prédéfini, les préférences d’horloge et de mise à jour, le délai d’alerte
+et les actions de la molette. Les mots de passe, le Wi-Fi, le Bluetooth, la position,
+les photos et les codes bruts restent sur le Pi. Avec **Import settings**, vérifiez
+les différences puis choisissez **Apply to form**. Indiquez votre position si le mode
+automatique le demande. Choisissez **Save changes** ou rechargez la page pour annuler.
+
 Si l’heure du Pi est incorrecte, à l’arrêt et une fois la moto déconnectée, choisissez
 **Sync time**. Comparez les deux horloges dans le fuseau horaire du navigateur. Vérifiez
 la date et l’heure du téléphone ou de l’ordinateur avant de choisir **Sync now**. Le Pi
@@ -115,6 +125,10 @@ inchangés.
 **Device health** affiche l’état du service et ses redémarrages, le Bluetooth, la détection
 USB du Carlinkit, l’iPhone, l’écran TFT, la synchronisation de l’heure, la température
 du processeur, les alertes de tension, la durée de fonctionnement et la version installée.
+Les deux lignes SD indiquent l’espace libre et la capacité des partitions système et
+de démarrage. La page signale le manque d’espace, le montage en lecture seule et les
+alertes du noyau détectées depuis le démarrage.
+
 **Power supply** indique **Low voltage** en cas d’alerte active récente et **Low earlier**
 si une baisse de tension a été détectée depuis le démarrage. Le Pi signale les alertes sans
 donner de valeur en volts. Le micrologiciel est interrogé toutes les 30 secondes. Le
@@ -230,9 +244,9 @@ Laissez le Wi-Fi et le Bluetooth de l'iPhone activés : CarPlay sans fil a besoi
 
 | Commande au guidon | Dans CarPlay |
 | --- | --- |
-| HAUT / BAS | Élément suivant / précédent |
-| DROITE | Sélectionner |
-| GAUCHE | Retour (maintenue : écran d'accueil) |
+| Tourner vers le haut / le bas | Élément suivant / précédent |
+| Pousser à gauche / à droite | Retour / Sélectionner |
+| Maintenir à gauche / à droite | Accueil / Sélection maintenue |
 
 - CarPlay s'affiche sur les **deux** écrans de navigation, le grand écran large et la petite
   case carrée, et vous suit quand vous passez de l'un à l'autre.
@@ -244,7 +258,12 @@ Dans **Device settings → Controls** ou directement dans `bmw-carplay.txt` sur
 `bootfs`, modifiez les commandes et redémarrez le Pi. Le fichier fonctionne même
 si la page web est désactivée. Gardez une seule ligne `KEYMAP` active.
 
-- Pour inverser la molette, utilisez `KEYMAP=WHEEL+=left,WHEEL-=right`.
+[**Reverse scrolling**](docs/wonder-wheel.png) inverse les deux paires de signaux de la molette.
+Chaque sens de rotation s’applique à ses deux signaux. **Separate** indique
+des actions distinctes dans le fichier. Pour vérifier les signaux du TFT,
+consultez **Ride history → Handlebar inputs**.
+
+- Pour inverser uniquement les signaux de rotation, utilisez `KEYMAP=WHEEL+=left,WHEEL-=right`.
 - Si la moto réserve la molette au volume, inversez les touches haut et bas
   avec `KEYMAP=UP=left,DOWN=right`. Le Pi ne reçoit que les commandes transmises par le TFT.
 - Pour inverser les deux paires et appeler Siri par un appui long à droite,
@@ -252,8 +271,8 @@ si la page web est désactivée. Gardez une seule ligne `KEYMAP` active.
 - Ajoutez `_LONG` à `UP`, `DOWN`, `LEFT`, `RIGHT`, `OK` ou `BACK` pour affecter un
   appui long. L’appui court est alors envoyé au relâchement. L’appui long est
   reconnu au signal du TFT ou au relâchement après 0,8 seconde.
-- Pour rétablir les réglages par défaut, laissez `KEYMAP=` vide ou choisissez
-  **Restore default controls** puis **Save changes**.
+- **Reset Wonder Wheel** puis **Save changes** réinitialisent les six gestes.
+  Laissez `KEYMAP=` vide pour réinitialiser toutes les commandes.
 
 ## Mises à jour
 

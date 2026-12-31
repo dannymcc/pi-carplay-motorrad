@@ -27,6 +27,7 @@
     <h2><svg viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 12h11m4 0h3M3 18h6m4 0h8"/><circle cx="9" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="11" cy="18" r="2"/></svg>
       Device settings</h2>
     <fieldset disabled>
+      <p id="reboot-required" role="status" hidden>Reboot required to apply saved settings</p>
       <div role="tablist" aria-label="Device settings">
         <button type="button" id="tab-carplay" role="tab" aria-controls="carplay" aria-selected="true" tabindex="0"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="3"/><path d="M8 21h8m-4-3v3M6 8h4m-4 4h2m7-4 3 3-3 3"/></svg>CarPlay</button>
         <button type="button" id="tab-bluetooth" role="tab" aria-controls="bluetooth" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 6 13 12-6 4V2l6 4L5 18"/></svg>Bluetooth</button>
@@ -84,6 +85,13 @@
           </label>
           <label class="both">Frozen picture warning (s)<input name="CARPLAY_STALE" type="number" inputmode="numeric" min="0" max="99999" required></label>
         </div>
+        <h3>Settings backup</h3>
+        <div class="transfer">
+          <button type="button" id="export-settings">Export settings</button>
+          <button type="button" id="import-settings">Import settings</button>
+          <input type="file" id="settings-file" accept=".json,application/json" hidden>
+        </div>
+        <p class="caption" id="transfer-note" role="status">Back up saved CarPlay, display, clock, update and control settings. Wi-Fi, passwords, Bluetooth, location and photos stay on the Pi.</p>
         <button type="button" id="shutdown" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10M6 5a9 9 0 1 0 12 0"/></svg>
           Shut down Pi
@@ -113,18 +121,24 @@
         </div>
       </div>
       <div role="tabpanel" id="controls" aria-labelledby="tab-controls" hidden>
-        <h3>Handlebar controls</h3>
-        <div class="directions">
-          <label><input type="checkbox" id="reverse-wheel">Reverse Wonder Wheel</label>
-          <label><input type="checkbox" id="reverse-arrows">Reverse Up / Down</label>
+        <div class="wheel">
+          <svg viewBox="0 0 118 92" role="img" aria-label="Roll the wheel up or down. Push it left or right.">
+            <rect x="9" y="34" width="100" height="24" rx="8" fill="#160d26" stroke="#705584"/>
+            <path d="M16 39v14m6-14v14m6-14v14m62-14v14m6-14v14m6-14v14" stroke="#705584"/>
+            <rect x="40" y="18" width="38" height="56" rx="11" fill="#32214b" stroke="#c0b2d0"/>
+            <path d="M48 26h22m-23 8h24m-24 8h24m-24 8h24m-24 8h24m-23 8h22" stroke="#9176bb" stroke-width="3"/>
+            <path d="M49 12l10-9 10 9M49 80l10 9 10-9" stroke="var(--cyan)" stroke-width="4"/>
+            <path d="M32 46H5l8-8M5 46l8 8m73-8h27l-8-8m8 8-8 8" stroke="var(--pink)" stroke-width="4"/>
+          </svg>
+          <div>
+            <h3>Wonder Wheel</h3>
+            <label><input type="checkbox" id="reverse-wheel">Reverse scrolling</label>
+          </div>
         </div>
-        <p class="caption">Some TFTs keep the wheel for volume. Use Up / Down if those buttons move through CarPlay.</p>
-        <label>Customise a control
-          <select id="control-picker"><option value="WHEEL">Wonder Wheel</option></select>
-        </label>
         <div id="bindings"></div>
-        <p class="caption" id="hold-help" hidden>Assigning a hold delays that button’s tap until release. Hold for 0.8 seconds or until the TFT signals a long press.</p>
-        <button type="button" id="reset-controls">Restore default controls</button>
+        <p class="caption" id="mapping-note" hidden>Separate or custom commands are set in the boot file. Changing a roll replaces both input types for that direction.</p>
+        <p class="caption">Push and release for a short press. Hold for 0.8 seconds or until the TFT signals a long press. Assigning a hold delays the push action until release.</p>
+        <button type="button" id="reset-controls">Reset Wonder Wheel</button>
       </div>
       <div class="actions">
         <button type="submit" disabled>Save changes</button>
@@ -171,6 +185,15 @@
     <div id="events" aria-live="polite">Checking logs…</div>
   </section>
 </main>
+<dialog id="import-dialog" aria-labelledby="import-title">
+  <h2 id="import-title">Review settings</h2>
+  <p>Only these changes will be added to the form. Choose Save changes to write them to the Pi.</p>
+  <dl id="import-summary"></dl>
+  <div class="actions">
+    <button type="button" id="cancel-import" autofocus>Cancel</button>
+    <button type="button" id="confirm-import">Apply to form</button>
+  </div>
+</dialog>
 <dialog id="reboot-dialog" aria-labelledby="reboot-title" aria-describedby="reboot-info">
   <h2 id="reboot-title">Reboot the Pi?</h2>
   <p id="reboot-info">Only reboot while parked and disconnected from the bike. CarPlay and this page will go offline briefly.</p>

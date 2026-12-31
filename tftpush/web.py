@@ -29,6 +29,7 @@ from .daynight import parse_location
 CONFIG = Path("/boot/firmware/bmw-carplay.txt")
 REMEMBERED = Path("/var/lib/tftpush/tft-address")
 STATE = Path("/var/lib/tftpush-web")
+REBOOT_MARKER = Path("/run/tftpush-web/reboot-required")
 UPDATE_LOCK = Path("/var/lib/tftpush/update/lock")
 CHOICES = {
     "PHONE_ICONS": ("off", "on"),
@@ -425,10 +426,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(401, {"error": "Sign in to Pi CarPlay."})
                 if self.command == "POST":
                     return self.update(host, raw, received_ns)
-            if self.path == "/api":
-                return self.reply(200, dict(settings=settings(cfg), version=__version__, revision=revision(raw),
-                                            hasPhoto=backgrounds.PHOTO.is_file(),
-                                            phoneIcons=importlib.util.find_spec("tftpush.indicators") is not None))
+                if self.path == "/api":
+                    return self.reply(200, dict(settings=settings(cfg), version=__version__, revision=revision(raw),
+                                                rebootRequired=self.server.reboot_required,
+                                                hasPhoto=backgrounds.PHOTO.is_file(),
+                                                phoneIcons=importlib.util.find_spec("tftpush.indicators") is not None))
             if self.path.startswith("/preview/"):
                 name = self.path.removeprefix("/preview/")
                 data = preview(name) if name in CHOICES["TFT_BACKGROUND"] else None
@@ -520,7 +522,14 @@ class Handler(BaseHTTPRequestHandler):
                 result = save(CONFIG, raw, changes)
         except ValueError as exc:
             return self.reply(400, {"error": str(exc)})
-        return self.reply(200, dict(revision=revision(result)))
+        if (result != raw or self.path == "/photo") and not self.server.reboot_required:
+            self.server.reboot_required = True
+            try:
+                REBOOT_MARKER.touch()
+            except OSError:
+                # The save succeeded. Retain the reminder for this listener.
+                pass
+        return self.reply(200, dict(revision=revision(result), rebootRequired=self.server.reboot_required))
 
 
 def tls_context(state, ip):
@@ -538,6 +547,7 @@ class WebServer(ThreadingHTTPServer):
     def __init__(self, home, context, port=443):
         self.home = home
         self.power_pending = False
+        self.reboot_required = REBOOT_MARKER.is_file()
         self._health_lock = threading.Lock()
         self._health_until = 0.0
         self._rides_lock = threading.Lock()
