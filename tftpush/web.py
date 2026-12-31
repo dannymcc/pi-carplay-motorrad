@@ -369,6 +369,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"unix_ms": clock_ms()})
             if self.path == "/health":
                 return self.reply(200, self.server.health())
+            if self.path == "/rides":
+                history = self.server.rides()
+                if history is None:
+                    return self.reply(503, {"error": "Ride history unavailable."})
+                return self.reply(200, {"rides": history})
             if self.path == "/errors":
                 return self.reply(200, dict(events=recent_errors(cfg)))
             if self.path in ("/sunset.jpg", "/mobile.jpg", "/logo.png"):
@@ -448,6 +453,8 @@ class WebServer(ThreadingHTTPServer):
         self.rebooting = False
         self._health_lock = threading.Lock()
         self._health_until = 0.0
+        self._rides_lock = threading.Lock()
+        self._rides_until = 0.0
         self.context = context
         address = str(home[1].ip)
         super().__init__((address, port), Handler)
@@ -460,6 +467,16 @@ class WebServer(ThreadingHTTPServer):
                 self._health = web_health.snapshot(command)
                 self._health_until = time.monotonic() + 2
             return self._health
+
+    def rides(self):
+        # Lazy, bounded and shared between tabs. No background collection.
+        from . import rides
+
+        with self._rides_lock:
+            if time.monotonic() >= self._rides_until:
+                self._rides = rides.snapshot(command)
+                self._rides_until = time.monotonic() + 15
+            return self._rides
 
     def server_bind(self):
         self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, self.home[0].encode() + b"\0")

@@ -320,12 +320,85 @@ async function loadHealth() {
   }
 }
 
-download.addEventListener("click", () => {
+function downloadText(report, filename) {
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob([report], {type: "text/plain;charset=utf-8"}));
-  link.download = "pi-carplay-health.txt";
+  link.download = filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-});
+}
+download.addEventListener("click", () => downloadText(report, "pi-carplay-health.txt"));
 refreshHealth.addEventListener("click", loadHealth);
 loadHealth();
+
+const rides = document.querySelector("#rides");
+const picker = document.querySelector("#ride-picker");
+const rideNote = document.querySelector("#ride-note");
+const rideDetail = document.querySelector("#ride-detail");
+const refreshRides = document.querySelector("#refresh-rides");
+const exportRide = document.querySelector("#export-ride");
+let historyRows = [];
+let rideReport = "";
+
+function elapsed(seconds) {
+  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map(n => String(n).padStart(2, "0")).join(":");
+}
+
+function showRide() {
+  const ride = historyRows[picker.selectedIndex];
+  const summary = document.createElement("p");
+  const first = ride.first == null ? "No TFT picture recorded" : "First logged picture at " + elapsed(ride.first);
+  summary.textContent = [first, "Connection attempts " + ride.attempts, "Warnings " + ride.warnings].join(" · ");
+  const list = document.createElement("ol");
+  const lines = ["Pi CarPlay · " + picker.selectedOptions[0].text, summary.textContent,
+                 "Latest " + ride.events.length + " of " + ride.total + " events, elapsed since power-on"];
+  for (const event of ride.events) {
+    const item = document.createElement("li");
+    if (event.warning) item.className = "warning";
+    const stamp = document.createElement("span");
+    stamp.textContent = elapsed(event.at);
+    item.append(stamp, event.label);
+    list.append(item);
+    lines.push(stamp.textContent + (event.warning ? "  Warning  " : "  ") + event.label);
+  }
+  rideNote.textContent = "One entry per boot. Dates use the Pi clock. " + lines[2] + ".";
+  rideDetail.replaceChildren(summary, list);
+  rideReport = lines.join("\n");
+  exportRide.disabled = false;
+}
+
+async function loadRides() {
+  if (refreshRides.disabled) return;
+  const selected = picker.selectedIndex;
+  picker.disabled = refreshRides.disabled = exportRide.disabled = true;
+  rideNote.textContent = "Checking ride history…";
+  rideDetail.replaceChildren();
+  picker.replaceChildren();
+  try {
+    historyRows = (await request("/rides")).rides;
+    if (!historyRows.length) {
+      rideNote.textContent = "No ride events found in the recent journal.";
+      return;
+    }
+    historyRows.forEach((ride, index) => {
+      const number = index + (historyRows[0].current ? 0 : 1);
+      const name = ride.current ? "Current boot" : "Earlier boot " + number;
+      const date = ride.date ? new Date(ride.date * 1000).toLocaleString(undefined,
+        {day:"numeric", month:"short", hour:"2-digit", minute:"2-digit"}) : "Clock unsynced";
+      picker.add(new Option(name + " · " + date, index));
+    });
+    picker.selectedIndex = selected >= 0 && selected < historyRows.length ? selected : 0;
+    picker.disabled = false;
+    showRide();
+  } catch {
+    rideNote.textContent = "Ride history unavailable. Refresh to try again.";
+  } finally {
+    refreshRides.disabled = false;
+  }
+}
+
+rides.addEventListener("toggle", () => { if (rides.open) loadRides(); });
+picker.addEventListener("change", showRide);
+refreshRides.addEventListener("click", loadRides);
+exportRide.addEventListener("click", () => downloadText(rideReport, "pi-carplay-ride.txt"));

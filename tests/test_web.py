@@ -386,6 +386,7 @@ def test_web_requests_during_carplay_video_and_keys(client, paired_adapter):
         assert client("/clock", clock_data(client))[0] == 409
         assert client("/errors")[0] == 200
         assert client("/health")[0] == 200
+        assert client("/rides")[0] == 200
         pin = json.loads(client("/pairings")[1])["tfts"][0]["id"]
         changes = {"ZOOM": "large", "TFT_PIN": pin}
         assert client("/api", {"revision": data["revision"], "changes": changes})[0] == 200
@@ -418,7 +419,7 @@ def test_web_requests_during_carplay_video_and_keys(client, paired_adapter):
 
     asyncio.run(asyncio.wait_for(run(), 20))
     assert [call.args[:2] for call in web.command.call_args_list] == [
-        ("journalctl", "-r"), ("systemctl", "show"), ("busctl", "--auto-start=no"), ("journalctl", "-k")]
+        ("journalctl", "-r"), ("systemctl", "show"), ("busctl", "--auto-start=no"), ("journalctl", "-k"), ("journalctl", "-r")]
 
 
 def test_health_is_read_only_authenticated_and_cached(client, monkeypatch):
@@ -544,3 +545,27 @@ def test_manual_address_unchanged_when_saving_other_fields(client, paired_adapte
     assert client(body={"revision": current["revision"], "changes": {"ZOOM": "small"}})[0] == 200
     assert web.CONFIG.read_text() == raw + "ZOOM=small\n"
     paired_adapter.paired.assert_not_awaited()
+
+
+def test_ride_history_is_lazy_authenticated_and_shared_between_tabs(client, monkeypatch):
+    from tftpush import rides
+    from concurrent.futures import ThreadPoolExecutor
+
+    lookup = Mock(return_value=[])
+    monkeypatch.setattr(rides, "snapshot", lookup)
+    assert client("/")[0] == 200
+    assert client("/rides", Authorization="")[0] == 401
+    assert client("/rides", Host="other")[0] == 403
+    assert client("/rides", body={})[0] == 403
+    lookup.assert_not_called()
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        assert all(json.loads(body) == {"rides": []} for code, body in pool.map(client, ["/rides"] * 3))
+    lookup.assert_called_once_with(web.command)
+    monkeypatch.setattr(web, "home_address", lambda: None)
+    assert client("/rides")[0] == 403
+
+
+def test_history_failure_does_not_break_settings(client, monkeypatch):
+    monkeypatch.setattr("tftpush.rides.snapshot", Mock(return_value=None))
+    assert client("/rides")[0] == 503
+    assert client("/api")[0] == 200
