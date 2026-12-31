@@ -307,7 +307,12 @@ class Bluez:
         from dbus_next.aio import MessageBus
         from dbus_next.constants import BusType
 
-        bus = await MessageBus(bus_type=BusType.SYSTEM).connect()
+        bus = MessageBus(bus_type=BusType.SYSTEM)
+        try:
+            await bus.connect()
+        except BaseException:  # also release the socket on cancellation or a startup timeout
+            bus.disconnect()
+            raise
         return cls(bus, hci)
 
     async def _iface(self, path: str, name: str):
@@ -319,12 +324,17 @@ class Bluez:
         return await om.call_get_managed_objects()
 
     async def wait_adapter(self) -> None:
+        from dbus_next.errors import DBusError
+
         while True:
             try:
-                if self.adapter_path in await self.objects():
-                    return
+                async with asyncio.timeout(5):
+                    if self.adapter_path in await self.objects():
+                        return
                 log.info("waiting for Bluetooth adapter %s", self.hci)
-            except Exception as exc:  # noqa: BLE001 - bluetoothd not on the bus yet
+            except DBusError as exc:
+                if exc.type != "org.freedesktop.DBus.Error.ServiceUnknown":
+                    raise
                 log.info("waiting for bluetoothd: %s", exc)
             await asyncio.sleep(3)
 
@@ -716,6 +726,61 @@ class Daemon:
             subprocess.run(["systemctl", "--no-block", "restart", "tftpush.service"], check=False)
             await asyncio.sleep(30)  # systemd stops us meanwhile
 
+    async def _start_bluetooth(self) -> Bluez:
+        """Retry a controller that is visible before it is ready, keeping CarPlay running."""
+        from dbus_next.errors import DBusError, InterfaceNotFoundError
+
+        transient = {
+            "org.bluez.Error.Failed", "org.bluez.Error.NotReady", "org.bluez.Error.InProgress",
+            "org.freedesktop.DBus.Error.Failed", "org.freedesktop.DBus.Error.NoReply",
+            "org.freedesktop.DBus.Error.Disconnected", "org.freedesktop.DBus.Error.ServiceUnknown",
+            "org.freedesktop.DBus.Error.UnknownObject", "org.freedesktop.DBus.Error.NameHasNoOwner",
+        }
+        attempt = 0
+        while True:
+            attempt += 1
+            bz = None
+            ready = False
+            step = "connect to D-Bus"
+            try:
+                async with asyncio.timeout(5):
+                    bz = await Bluez.connect()
+                step = "wait for adapter"
+                await bz.wait_adapter()
+                async with asyncio.timeout(10):
+                    step = "identify bluetoothd"
+                    owner = await bz.owner()
+                    if not owner:
+                        raise ConnectionError("bluetoothd stopped")
+                    for prop, signature, value in (
+                        ("Powered", "b", True), ("Alias", "s", self.cfg["BT_NAME"]),
+                        ("DiscoverableTimeout", "u", 0), ("PairableTimeout", "u", 0),
+                    ):
+                        step = f"set {prop}"
+                        await bz.set_adapter(prop, signature, value)
+                    step = "register pairing agent"
+                    await bz.register_agent(self.cfg["BT_AGENT"], self.gate)
+                    step = "verify bluetoothd owner"
+                    if await bz.owner() != owner:
+                        raise ConnectionError("bluetoothd restarted during setup")
+            except (DBusError, InterfaceNotFoundError, ConnectionError, EOFError, TimeoutError) as exc:
+                reason = exc.type if isinstance(exc, DBusError) else type(exc).__name__
+                if attempt >= 3 or (isinstance(exc, DBusError) and exc.type not in transient):
+                    log.error("Bluetooth startup: %s failed (%s)", step, reason)
+                    raise
+                log.warning("Bluetooth startup: %s failed (%s), retrying in %d s", step, reason, attempt)
+            else:
+                ready = True
+                self._bluez_owner = owner
+                if attempt > 1:
+                    log.info("Bluetooth ready on attempt %d", attempt)
+                return bz
+            finally:
+                # Dropping the unique bus name also removes any partially registered agent.
+                if bz is not None and not ready:
+                    bz.bus.disconnect()
+            await asyncio.sleep(attempt)
+
     async def _check_bluetooth(self, bz) -> None:
         """Exit (systemd restarts us) once BlueZ has lost what we set up at start.
 
@@ -784,15 +849,8 @@ class Daemon:
         if cfg["TFT_ADDR"] and not configured:
             log.warning("TFT_ADDR %r is not a Bluetooth address; ignoring it", cfg["TFT_ADDR"])
 
-        bz = self._bz = await Bluez.connect()
-        await bz.wait_adapter()
-        self._bluez_owner = await bz.owner()
-        await bz.set_adapter("Powered", "b", True)
-        await bz.set_adapter("Alias", "s", cfg["BT_NAME"])
-        await bz.set_adapter("DiscoverableTimeout", "u", 0)
-        await bz.set_adapter("PairableTimeout", "u", 0)
         self.gate.known = configured or self.remembered()
-        await bz.register_agent(cfg["BT_AGENT"], self.gate)
+        bz = self._bz = await self._start_bluetooth()
         advertise = asyncio.create_task(bt.advertise())
         await asyncio.sleep(1)
         log.info("Bluetooth name %r; pairing mode %s", cfg["BT_NAME"], cfg["PAIRING"])
