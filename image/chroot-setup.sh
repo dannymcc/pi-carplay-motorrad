@@ -46,7 +46,8 @@ rm -rf /tmp/check.jpg /tmp/check-frames /tmp/check-carplay
 for b in ip curl flock openssl hwclock hciconfig sdptool bluetoothctl wpa_cli wpa_supplicant nmcli iw rfkill dhcpcd wireplumber pipewire; do
     command -v "$b" >/dev/null || { echo "missing $b"; exit 1; }
 done
-systemd-analyze verify /etc/systemd/system/tftpush-web.service /etc/systemd/system/tftpush.service /etc/systemd/system/tftpush-bootconf.service \
+systemd-analyze verify /etc/systemd/system/tftpush-clock@.service \
+    /etc/systemd/system/tftpush-web.service /etc/systemd/system/tftpush.service /etc/systemd/system/tftpush-bootconf.service \
     /etc/systemd/system/tftpush-update.service /etc/systemd/system/tftpush-update.timer \
     /etc/systemd/system/tftpush-rtc.service /etc/systemd/system/tftpush-rtc-save.service \
     /etc/systemd/system/tftpush-rtc-save.timer 2>&1 \

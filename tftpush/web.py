@@ -18,6 +18,7 @@ import ssl
 import subprocess
 import tempfile
 import threading
+import time
 
 from . import __version__, cards, wifi
 from .auto import Bluez, parse_config
@@ -194,7 +195,7 @@ def banner(path):
 
 
 async def bluetooth_idle():
-    # A read-only BlueZ snapshot, only on a confirmed reboot. Never take a radio.
+    # A read-only BlueZ snapshot, only on a confirmed device action. Never take a radio.
     bluez = await Bluez.connect()
     try:
         objects = await bluez.objects()
@@ -219,7 +220,7 @@ async def bike_idle(home_iface):
     return await asyncio.wait_for(bluetooth_idle(), timeout=3)
 
 
-def request_reboot(home_iface):
+def run_when_idle(home_iface, action):
     import fcntl
 
     try:
@@ -227,19 +228,34 @@ def request_reboot(home_iface):
     except Exception:  # A missing adapter or a D-Bus error is not proof of an idle bike.
         return 503, "Cannot verify the bike is disconnected. Try again later."
     if not idle:
-        return 409, "Disconnect the bike and Bluetooth devices before rebooting."
+        return 409, "Disconnect the bike and Bluetooth devices first."
     try:
         # Hold the updater's lock through the request. The web service cannot
         # create files in the updater directory on a fresh image.
         with UPDATE_LOCK.open("rb") if UPDATE_LOCK.exists() else nullcontext() as lock:
             if lock:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            command("systemctl", "--no-block", "reboot")
+            action()
     except BlockingIOError:
         return 409, "An update is in progress. Try again later."
     except (OSError, subprocess.SubprocessError):
-        return 503, "The Pi could not start the reboot. Try again later."
-    return 202, ""
+        return 503, "The Pi could not complete the request. Try again later."
+    return 200, ""
+
+
+def clock_ms():
+    return time.time_ns() // 1_000_000
+
+
+def sync_clock(unix_ms, received_ns):
+    # Only the short-lived helper can change the clock. Account for time spent
+    # checking the network, Bluetooth and update lock before starting it.
+    elapsed_ms = (time.monotonic_ns() - received_ns) // 1_000_000
+    seconds, millis = divmod(unix_ms + elapsed_ms, 1000)
+    command("systemctl", "start", f"tftpush-clock@{seconds}.{millis:03d}.service")
+    elapsed_ms = (time.monotonic_ns() - received_ns) // 1_000_000
+    if abs(clock_ms() - (unix_ms + elapsed_ms)) > 2000:
+        raise OSError("Clock did not match after setting it")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -267,6 +283,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        received_ns = time.monotonic_ns()
         host = self.headers.get("Host", "")
         if host != self.server.host or home_address() != self.server.home:
             return self.reply(403, {"error": "Home Wi-Fi required."})
@@ -279,9 +296,11 @@ class Handler(BaseHTTPRequestHandler):
                 if not pw or not hmac.compare_digest(auth, b"Basic " + base64.b64encode(f"pi:{pw}".encode())):
                     return self.reply(401, {"error": "Sign in to Pi CarPlay."})
                 if self.command == "POST":
-                    return self.update(host, raw)
+                    return self.update(host, raw, received_ns)
             if self.path == "/api":
                 return self.reply(200, dict(settings=settings(cfg), version=__version__, revision=revision(raw)))
+            if self.path == "/clock":
+                return self.reply(200, {"unix_ms": clock_ms()})
             if self.path == "/errors":
                 return self.reply(200, dict(events=recent_errors(cfg)))
             if self.path in ("/sunset.jpg", "/mobile.jpg", "/logo.png"):
@@ -299,8 +318,8 @@ class Handler(BaseHTTPRequestHandler):
 
     do_POST = do_GET
 
-    def update(self, host, raw):
-        if (self.path not in ("/api", "/reboot") or self.headers.get("Origin") != "https://" + host
+    def update(self, host, raw, received_ns):
+        if (self.path not in ("/api", "/reboot", "/clock") or self.headers.get("Origin") != "https://" + host
                 or self.headers.get_content_type() != "application/json" or "Transfer-Encoding" in self.headers):
             return self.reply(403, {"error": "Use the local settings page."})
         try:
@@ -319,11 +338,22 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/reboot":
             if data != {"revision": revision(raw), "confirm": "reboot"}:
                 return self.reply(400, {"error": "Reboot confirmation required."})
-            status, error = request_reboot(self.server.home[0])
+            status, error = run_when_idle(self.server.home[0], lambda: command("systemctl", "--no-block", "reboot"))
             if error:
                 return self.reply(status, {"error": error})
             self.server.rebooting = True
-            return self.reply(status, {"rebooting": True})
+            return self.reply(202, {"rebooting": True})
+        if self.path == "/clock":
+            unix_ms = data.get("unix_ms")
+            # Only integer milliseconds between 2020 and 2100 UTC. The Pi's
+            # clock may be months out, so don't use it to validate the date.
+            if (set(data) != {"revision", "confirm", "unix_ms"} or data["confirm"] != "sync-time"
+                    or type(unix_ms) is not int or not 1577836800000 <= unix_ms < 4102444800000):
+                return self.reply(400, {"error": "Confirm a valid browser date and time."})
+            status, error = run_when_idle(self.server.home[0], lambda: sync_clock(unix_ms, received_ns))
+            if error:
+                return self.reply(status, {"error": error})
+            return self.reply(200, {"unix_ms": clock_ms()})
         try:
             result = save(CONFIG, raw, data.get("changes"))
         except ValueError as exc:

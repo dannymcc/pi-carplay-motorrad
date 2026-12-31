@@ -100,6 +100,13 @@ warning. **Save changes** writes to the card and leaves the current session runn
 When parked, disconnect the bike and choose **Reboot Pi**, then **Reboot now** to apply
 the settings. The dashboard blocks reboots if it detects a bike link, a connected
 Bluetooth device or an update in progress. Reload the page when home Wi-Fi reconnects.
+
+If the Pi’s clock is wrong, choose **Sync time** while parked and disconnected from the
+bike. Compare the two clocks in your browser’s time zone. Check that your phone or computer
+has the right date and time before choosing **Sync now**. The Pi uses the browser’s time
+at confirmation without a reboot. Its time zone and automatic network time settings stay
+unchanged. The usual battery clock save policy still applies.
+
 Refresh the error list to see the latest warnings and errors without losing edits.
 Network credentials and advanced settings stay in the text file.
 

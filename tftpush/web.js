@@ -3,7 +3,7 @@ const form = document.querySelector("form");
 const fieldset = form.querySelector("fieldset");
 const saveButton = form.querySelector("button");
 const reboot = document.querySelector("#reboot");
-const dialog = document.querySelector("dialog");
+const dialog = document.querySelector("#reboot-dialog");
 const notice = document.querySelector("#notice");
 const refresh = document.querySelector("#refresh");
 const events = document.querySelector("#events");
@@ -102,6 +102,58 @@ document.querySelector("#confirm").addEventListener("click", async () => {
     }
     fieldset.disabled = false;
     message(error.message, "error");
+  }
+});
+
+const clockDialog = document.querySelector("#clock-dialog");
+const confirmTime = document.querySelector("#confirm-time");
+const clockFormat = new Intl.DateTimeFormat(undefined, {dateStyle: "medium", timeStyle: "medium"});
+let clockRequest;
+
+document.querySelector("#sync-time").addEventListener("click", async () => {
+  const piTime = document.querySelector("#pi-time");
+  const browserTime = document.querySelector("#browser-time");
+  document.querySelector("#zone").textContent = clockFormat.resolvedOptions().timeZone;
+  confirmTime.disabled = true;
+  piTime.textContent = "Checking…";
+  browserTime.textContent = clockFormat.format(Date.now());
+  clockDialog.showModal();
+  clockRequest = new AbortController();
+  const {signal} = clockRequest;
+  try {
+    const {unix_ms} = await request("/clock", {signal});
+    if (signal.aborted || !clockDialog.open) return;
+    const received = performance.now();
+    function tick() {
+      piTime.textContent = clockFormat.format(unix_ms + performance.now() - received);
+      browserTime.textContent = clockFormat.format(Date.now());
+    }
+    tick();
+    const clockTick = setInterval(tick, 1000);
+    signal.addEventListener("abort", () => clearInterval(clockTick), {once: true});
+    confirmTime.disabled = false;
+  } catch {
+    if (!signal.aborted) piTime.textContent = "Unavailable. Close and try again.";
+  }
+});
+document.querySelector("#cancel-time").addEventListener("click", () => clockDialog.close());
+clockDialog.addEventListener("close", () => clockRequest.abort());
+confirmTime.addEventListener("click", async () => {
+  if (!clockDialog.open || confirmTime.disabled || fieldset.disabled) return;
+  clockDialog.close();
+  fieldset.disabled = true;
+  message("Checking the bike connection…");
+  try {
+    const {unix_ms} = await request("/clock", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({revision, confirm: "sync-time", unix_ms: Date.now()})
+    });
+    message("Pi clock synced to " + clockFormat.format(unix_ms) + ".", "saved");
+  } catch (error) {
+    message(error.message || "Could not sync the clock. Check home Wi-Fi and retry.", "error");
+  } finally {
+    fieldset.disabled = false;
+    update();
   }
 });
 

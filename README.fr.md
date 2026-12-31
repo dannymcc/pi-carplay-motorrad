@@ -103,7 +103,16 @@ d’image figée. **Save changes** enregistre les réglages sans interrompre la 
 À l’arrêt, déconnectez la moto et choisissez **Reboot Pi**, puis **Reboot now** pour appliquer
 les réglages. La page bloque le redémarrage si elle détecte une liaison avec la moto, un
 appareil Bluetooth connecté ou une mise à jour en cours. Rechargez la page au retour du
-Wi-Fi. Actualisez les erreurs sans perdre vos modifications.
+Wi-Fi.
+
+Si l’heure du Pi est incorrecte, à l’arrêt et une fois la moto déconnectée, choisissez
+**Sync time**. Comparez les deux horloges dans le fuseau horaire du navigateur. Vérifiez
+la date et l’heure du téléphone ou de l’ordinateur avant de choisir **Sync now**. Le Pi
+prend l’heure du navigateur au moment de la confirmation, sans redémarrage. Son fuseau
+horaire, la synchronisation réseau et les règles d’écriture de l’horloge à pile restent
+inchangés.
+
+Actualisez les erreurs sans perdre vos modifications.
 Les identifiants réseau et les réglages avancés restent dans le fichier texte.
 
 ## Étape 5 : assemblez le boîtier

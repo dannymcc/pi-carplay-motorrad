@@ -65,6 +65,10 @@
       </details>
       <div class="actions">
         <button type="submit" disabled>Save changes</button>
+        <button id="sync-time" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>
+          Sync time
+        </button>
         <button id="reboot" type="button" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10M6 5a9 9 0 1 0 12 0"/></svg>
           Reboot Pi
@@ -81,12 +85,25 @@
     <div id="events" aria-live="polite">Checking logs…</div>
   </aside>
 </main>
-<dialog aria-labelledby="reboot-title" aria-describedby="reboot-info">
+<dialog id="reboot-dialog" aria-labelledby="reboot-title" aria-describedby="reboot-info">
   <h2 id="reboot-title">Reboot the Pi?</h2>
   <p id="reboot-info">Only reboot while parked and disconnected from the bike. CarPlay and this page will go offline briefly.</p>
   <div class="actions">
     <button type="button" id="cancel" autofocus>Cancel</button>
     <button type="button" id="confirm">Reboot now</button>
+  </div>
+</dialog>
+<dialog id="clock-dialog" aria-labelledby="clock-title" aria-describedby="clock-info">
+  <h2 id="clock-title">Sync time from this browser?</h2>
+  <p id="clock-info">Check your browser clock before syncing. Both times are shown in <span id="zone"></span>.</p>
+  <dl>
+    <dt>Pi</dt><dd id="pi-time">Checking…</dd>
+    <dt>Browser</dt><dd id="browser-time"></dd>
+  </dl>
+  <p>This sets the Pi’s clock immediately. Automatic time and time zone settings stay unchanged.</p>
+  <div class="actions">
+    <button type="button" id="cancel-time" autofocus>Cancel</button>
+    <button type="button" id="confirm-time" disabled>Sync now</button>
   </div>
 </dialog>
 </body>

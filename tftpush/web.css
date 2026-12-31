@@ -46,8 +46,13 @@ details[open] summary:after { transform: rotate(225deg) }
 details .grid { margin-top: 0 }
 .actions { padding-top: 20px; gap: 12px; flex-wrap: wrap }
 #notice { flex-basis: 100% }
-#reboot { display: flex; gap: 8px; align-items: center; padding: 12px 18px; font-weight: 650 }
-#reboot svg { width: 18px; height: 18px; color: var(--pink) }
+#reboot, #sync-time { display: flex; gap: 8px; align-items: center; padding: 12px 18px; font-weight: 650 }
+#reboot svg, #sync-time svg { width: 18px; height: 18px; color: var(--pink) }
+#sync-time svg { color: var(--cyan) }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 10px 12px; font-variant-numeric: tabular-nums }
+dt { color: var(--muted) }
+dd { margin: 0 }
+#confirm-time { background: var(--cyan); color: var(--paper); font-weight: 750 }
 dialog { color: inherit; background: var(--paper); border: 1px solid var(--border); border-radius: 16px; max-width: min(430px, 92vw); padding: 24px }
 dialog::backdrop { background: #060310cf }
 dialog p { margin: 12px 0 20px; color: var(--muted) }
@@ -89,7 +94,8 @@ article p { margin-top: 6px; font-size: 15px; color: #f3ecfa }
   label { font-size: 13px }
   select, input { padding: 9px 6px }
   .actions { gap: 10px; text-align: center; padding-top: 16px }
-  button[type=submit], #reboot { flex: 1; padding: 12px 6px; justify-content: center; font-size: 14px }
+  button[type=submit] { flex-basis: 100% }
+  #sync-time, #reboot { flex: 1; padding: 12px 6px; justify-content: center; font-size: 14px }
   details .grid { grid-template-columns: 1fr }
 }
-@media(max-width: 365px) { .grid { grid-template-columns: 1fr } }
+@media(max-width: 365px) { .grid, dl { grid-template-columns: 1fr } }

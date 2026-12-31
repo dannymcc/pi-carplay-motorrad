@@ -153,7 +153,7 @@ def client(tmp_path, monkeypatch):
 
 
 def test_authenticated_page_and_network_change(client, monkeypatch):
-    for resource in ["/", "/api", "/errors", "/web.js", "/web.css", "/logo.png", "/sunset.jpg", "/mobile.jpg"]:
+    for resource in ["/", "/api", "/clock", "/errors", "/web.js", "/web.css", "/logo.png", "/sunset.jpg", "/mobile.jpg"]:
         assert client(resource, Authorization="")[0] == 401
         status, content = client(resource)
         assert status == 200 and content
@@ -227,7 +227,11 @@ def test_web_in_update_package(tmp_path):
         for suffix in ["html", "css", "js", "py"]:
             asset = f"tftpush/web.{suffix}"
             assert pkg.extractfile(f"./app/{asset}").read() == (root / asset).read_bytes()
-        assert pkg.getmember("./rootfs/etc/systemd/system/tftpush-web.service")
+        units = "./rootfs/etc/systemd/system/"
+        assert b"CAP_SYS_TIME" not in pkg.extractfile(units + "tftpush-web.service").read()
+        helper = pkg.extractfile(units + "tftpush-clock@.service").read()
+        assert b"CapabilityBoundingSet=CAP_SYS_TIME" in helper
+        assert b"ExecStart=/usr/bin/date --utc --set=@%i" in helper
         hook = pkg.getmember("./rootfs/etc/NetworkManager/dispatcher.d/91-tftpush-web")
         assert hook.mode & 0o111 == 0o111
         assert not any("bmw-carplay.txt" in f for f in pkg.getnames())
@@ -249,6 +253,52 @@ def reboot_data(client):
     return {"revision": json.loads(client()[1])["revision"], "confirm": "reboot"}
 
 
+def clock_data(client):
+    return {"revision": json.loads(client()[1])["revision"], "confirm": "sync-time", "unix_ms": 1800000000007}
+
+
+def test_read_clock_and_sync_without_changing_config(client, monkeypatch):
+    from types import SimpleNamespace
+
+    # Simulate 250 ms checking the radios, then 40 ms to run the helper.
+    monotonic = Mock(side_effect=[0, 250_000_000, 290_000_000])
+    monkeypatch.setattr(web, "clock_ms", Mock(side_effect=[1600000000000, 1800000000297, 1800000000297]))
+    assert json.loads(client("/clock")[1]) == {"unix_ms": 1600000000000}
+    web.command.assert_not_called()
+    web.Bluez.connect.assert_not_called()
+    data = clock_data(client)
+    monkeypatch.setattr(web, "time", SimpleNamespace(monotonic_ns=monotonic))
+    monkeypatch.setattr(web, "bike_idle", AsyncMock(return_value=True))
+    status, response = client("/clock", data)
+    assert status == 200 and json.loads(response) == {"unix_ms": 1800000000297}
+    web.command.assert_called_once_with("systemctl", "start", "tftpush-clock@1800000000.257.service")
+    assert web.CONFIG.read_text() == CONF
+
+
+def test_sync_requires_current_authenticated_confirmation(client):
+    data = clock_data(client)
+    assert client("/clock", data, Authorization="")[0] == 401
+    assert client("/clock", data, Origin="https://other.invalid")[0] == 403
+    assert client("/clock", data, **{"Content-Type": "text/plain"})[0] == 403
+    assert client("/clock", data | {"revision": "old"})[0] == 409
+    assert client("/clock", data | {"confirm": "reboot"})[0] == 400
+    assert client("/clock", data | {"changes": {"ZOOM": "large"}})[0] == 400
+    for invalid in [None, False, -1, 1800000000, 4102444800000, 1800000000000.5, "1800000000000", []]:
+        assert client("/clock", data | {"unix_ms": invalid})[0] == 400
+    web.command.assert_not_called()
+    web.Bluez.connect.assert_not_called()
+
+
+def test_sync_does_not_report_success_on_helper_failure_or_wrong_time(client, monkeypatch):
+    monkeypatch.setattr(web, "bike_idle", AsyncMock(return_value=True))
+    monkeypatch.setattr(web, "clock_ms", lambda: 1600000000000)
+    web.command.side_effect = [subprocess.CalledProcessError(1, "systemctl"), ""]
+    data = clock_data(client)
+    assert client("/clock", data)[0] == 503
+    assert client("/clock", data)[0] == 503
+    assert web.CONFIG.read_text() == CONF
+
+
 def test_reboot_requires_current_authenticated_confirmation(client):
     data = reboot_data(client)
     assert client("/reboot")[0] == 404
@@ -265,10 +315,11 @@ def test_reboot_requires_current_authenticated_confirmation(client):
 
 
 @pytest.mark.parametrize("connection", ["p2p", "usb", "bluetooth", "unavailable", "updating"])
-def test_reboot_blocked_while_busy_or_unknown(client, connection):
+@pytest.mark.parametrize("endpoint", ["/clock", "/reboot"])
+def test_device_action_blocked_while_busy_or_unknown(client, connection, endpoint):
     import fcntl
 
-    data = reboot_data(client)
+    data = clock_data(client) if endpoint == "/clock" else reboot_data(client)
     if connection == "p2p":
         (web.wifi.SYS_NET / "p2p-wlan1-0").mkdir()
     if connection == "usb":
@@ -283,7 +334,7 @@ def test_reboot_blocked_while_busy_or_unknown(client, connection):
     with web.UPDATE_LOCK.open("wb") as lock:
         if connection == "updating":
             fcntl.flock(lock, fcntl.LOCK_EX)
-        status, response = client("/reboot", data)
+        status, response = client(endpoint, data)
     assert status == (503 if connection == "unavailable" else 409)
     assert json.loads(response)["error"]
     web.command.assert_not_called()
@@ -302,6 +353,7 @@ def test_reboot_can_retry_on_failure_and_only_queues_once(client):
     assert client("/reboot", data)[0] == 503
     web.UPDATE_LOCK.touch()
     assert client("/reboot", data)[0] == 202
+    assert client("/clock", clock_data(client))[0] == 409
     assert client("/reboot", data)[0] == 409
     assert client("/api", {"revision": data["revision"], "changes": {"ZOOM": "large"}})[0] == 409
     assert web.command.call_count == 2
@@ -327,6 +379,7 @@ def test_web_requests_during_carplay_video_and_keys(client):
     def use_dashboard():
         data = reboot_data(client)
         assert client("/reboot", data)[0] == 409
+        assert client("/clock", clock_data(client))[0] == 409
         assert client("/errors")[0] == 200
         assert client("/api", {"revision": data["revision"], "changes": {"ZOOM": "large"}})[0] == 200
         assert json.loads(client()[1])["settings"]["ZOOM"] == "large"
