@@ -79,7 +79,8 @@ def summarize(lines, current):
             if boot not in boots:
                 if len(boots) == KEEP:
                     break
-                boots[boot] = dict(current=boot == current, date=stamp, first=None, warnings=0,
+                boots[boot] = dict(current=boot == current, date=max(0, stamp - at),
+                                   first=None, warnings=0,
                                    attempts=0, total=0, events=[])
             ride = boots[boot]
             if label == "First picture sent to TFT":

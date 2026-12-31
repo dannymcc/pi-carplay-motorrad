@@ -122,7 +122,8 @@ stalls, overheating and power warnings. **Download ride** saves the selected tim
 to your browser. No additional recorder or log files run on the Pi. The dashboard reads
 up to 1,500 recent service and kernel warning records and shows up to 60 events per boot
 for ten boots. A boot can include multiple rides. Rotation and sudden power loss can
-leave gaps. Check elapsed times if the clock was wrong before home Wi-Fi connected.
+leave gaps. Refresh after the Pi clock syncs to correct the current boot date. Earlier
+boot dates are estimates from the journal and may be wrong if the clock was off.
 
 **TFT background** changes the status screens while waiting for CarPlay. Pick Neon
 sunset, Alpine dawn, Northern lights or Midnight, or choose a JPEG, PNG or WebP file.

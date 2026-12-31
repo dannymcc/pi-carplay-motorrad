@@ -32,6 +32,7 @@ def test_ride_summary_uses_boot_time_and_never_exports_raw_text():
            log(10, "carlinkit INFO dongle: connected", OLD)]
     current, earlier = rides.summarize(raw, BOOT)
     assert current["current"] and not earlier["current"]
+    assert earlier["date"] == 1770000000
     assert current["first"] == 60 and current["attempts"] == 2 and current["warnings"] == 2
     assert current["total"] == 8 and earlier["total"] == 2 and earlier["warnings"] == 1
     assert [event["at"] for event in current["events"]] == [90, 75, 60, 55, 40, 30, 20, 12]

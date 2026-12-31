@@ -568,6 +568,23 @@ def test_ride_history_is_lazy_authenticated_and_shared_between_tabs(client, monk
     assert client("/rides")[0] == 403
 
 
+def test_ride_date_follows_clock_sync_even_when_journal_is_cached(client, monkeypatch):
+    from tftpush import rides
+
+    current = dict(current=True, date=1000, events=[{"at": 23}])
+    previous = dict(current=False, date=800, events=[{"at": 18}])
+    lookup = Mock(return_value=[current, previous])
+    monkeypatch.setattr(rides, "snapshot", lookup)
+    monkeypatch.setattr(web, "time", Mock(wraps=web.time))
+    web.time.monotonic.return_value = 40.0
+    monkeypatch.setattr(web, "clock_ms", Mock(side_effect=[1040000, 1800000040000]))
+
+    assert json.loads(client("/rides")[1])["rides"] == [current, previous]
+    assert json.loads(client("/rides")[1])["rides"] == [dict(current, date=1800000000), previous]
+    assert current["date"] == 1000
+    lookup.assert_called_once_with(web.command)
+
+
 def test_history_failure_does_not_break_settings(client, monkeypatch):
     monkeypatch.setattr("tftpush.rides.snapshot", Mock(return_value=None))
     assert client("/rides")[0] == 503

@@ -541,7 +541,12 @@ class WebServer(ThreadingHTTPServer):
             if time.monotonic() >= self._rides_until:
                 self._rides = rides.snapshot(command)
                 self._rides_until = time.monotonic() + 15
-            return self._rides
+            # Early journal entries can predate clock sync. Recompute the current
+            # boot date on every read, including cache hits after a clock change.
+            if not self._rides:
+                return self._rides
+            boot = int(clock_ms() / 1000 - time.monotonic())
+            return [dict(ride, date=boot) if ride["current"] else ride for ride in self._rides]
 
     def server_bind(self):
         self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, self.home[0].encode() + b"\0")
