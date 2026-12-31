@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#10081d">
-  <title>Pi CarPlay · BMW Motorrad</title>
+  <title>Pi CarPlay · Device settings</title>
   <link rel="icon" href="/logo.png">
   <link rel="stylesheet" href="/web.css">
   <script defer src="/web.js"></script>
@@ -12,10 +12,10 @@
 <body>
 <header>
   <div class="wrap">
-    <h1><img src="/logo.png" alt="Pi CarPlay">BMW Motorrad</h1>
+    <h1><img src="/logo.png" alt="Pi CarPlay"></h1>
     <div class="status">
       <svg viewBox="0 0 24 24"><path d="M2 8q10-9 20 0M5.5 12q6.5-6 13 0M9 16q3-3 6 0M12 20h.01"/></svg>
-      Home Wi-Fi <span id="version"></span>
+      <span class="network">Home Wi-Fi</span> <span id="version"></span>
     </div>
   </div>
 </header>
@@ -65,6 +65,10 @@
       </details>
       <div class="actions">
         <button type="submit" disabled>Save changes</button>
+        <button id="reboot" type="button" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10M6 5a9 9 0 1 0 12 0"/></svg>
+          Reboot Pi
+        </button>
         <span id="notice" role="status">Settings apply on the next boot.</span>
       </div>
     </fieldset>
@@ -77,5 +81,13 @@
     <div id="events" aria-live="polite">Checking logs…</div>
   </aside>
 </main>
+<dialog aria-labelledby="reboot-title" aria-describedby="reboot-info">
+  <h2 id="reboot-title">Reboot the Pi?</h2>
+  <p id="reboot-info">Only reboot while parked and disconnected from the bike. CarPlay and this page will go offline briefly.</p>
+  <div class="actions">
+    <button type="button" id="cancel" autofocus>Cancel</button>
+    <button type="button" id="confirm">Reboot now</button>
+  </div>
+</dialog>
 </body>
 </html>

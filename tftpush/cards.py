@@ -44,10 +44,7 @@ def font(size: int) -> ImageFont.ImageFont:
             return ImageFont.truetype(name, max(8, size))
         except OSError:
             continue
-    try:
-        return ImageFont.load_default(size=max(8, size))
-    except TypeError:  # Pillow before 10.1
-        return ImageFont.load_default()
+    return ImageFont.load_default()
 
 
 def _lerp(a, b, t):

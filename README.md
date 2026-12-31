@@ -96,7 +96,10 @@ The page is available only on the first Wi-Fi profile. When the bike takes over 
 the page closes until home Wi-Fi reconnects.
 
 Change map framing, appearance, audio, Bluetooth, updates, the clock or the frozen picture
-warning. **Save changes** writes to the card. Restart the Pi when parked to apply them.
+warning. **Save changes** writes to the card and leaves the current session running.
+When parked, disconnect the bike and choose **Reboot Pi**, then **Reboot now** to apply
+the settings. The dashboard blocks reboots if it detects a bike link, a connected
+Bluetooth device or an update in progress. Reload the page when home Wi-Fi reconnects.
 Refresh the error list to see the latest warnings and errors without losing edits.
 Network credentials and advanced settings stay in the text file.
 

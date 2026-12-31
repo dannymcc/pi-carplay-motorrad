@@ -1,4 +1,5 @@
 """Real TLS and boot-file writes on loopback, with simulated NetworkManager and journal."""
+import asyncio
 import base64
 from http.client import HTTPSConnection
 from ipaddress import IPv4Interface
@@ -9,7 +10,7 @@ import socket
 import ssl
 import subprocess
 import threading
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -116,6 +117,10 @@ def client(tmp_path, monkeypatch):
     path.write_text(CONF)
     monkeypatch.setattr(web, "CONFIG", path)
     monkeypatch.setattr(web, "command", Mock(return_value=""))
+    monkeypatch.setattr(web.wifi, "SYS_NET", tmp_path / "net")
+    web.wifi.SYS_NET.mkdir()
+    monkeypatch.setattr(web, "UPDATE_LOCK", tmp_path / "update-lock")
+    monkeypatch.setattr(web.Bluez, "connect", AsyncMock(side_effect=OSError("no adapter")))
     home = ("lo", IPv4Interface("127.0.0.1/8"))
     monkeypatch.setattr(web, "home_address", lambda: home)
     web.tls_context(tmp_path, str(home[1].ip))
@@ -238,3 +243,116 @@ def test_network_command_output_and_address_filter(monkeypatch, tmp_path):
         tool.chmod(0o755)
     monkeypatch.setenv("PATH", str(tmp_path))
     assert web.home_address() == ("wlan0", IPv4Interface("192.0.2.50/24"))
+
+
+def reboot_data(client):
+    return {"revision": json.loads(client()[1])["revision"], "confirm": "reboot"}
+
+
+def test_reboot_requires_current_authenticated_confirmation(client):
+    data = reboot_data(client)
+    assert client("/reboot")[0] == 404
+    assert client("/reboot", data, Authorization="")[0] == 401
+    assert client("/reboot", data, Origin="https://other.invalid")[0] == 403
+    assert client("/reboot", data, **{"Content-Type": "text/plain"})[0] == 403
+    assert client("/reboot", data | {"revision": "old"})[0] == 409
+    assert client("/reboot", {"revision": data["revision"]})[0] == 400
+    assert client("/reboot", data | {"confirm": False})[0] == 400
+    assert client("/reboot", data | {"changes": {"ZOOM": "large"}})[0] == 400
+    web.Bluez.connect.assert_not_called()
+    web.command.assert_not_called()
+    assert web.CONFIG.read_text() == CONF
+
+
+@pytest.mark.parametrize("connection", ["p2p", "usb", "bluetooth", "unavailable", "updating"])
+def test_reboot_blocked_while_busy_or_unknown(client, connection):
+    import fcntl
+
+    data = reboot_data(client)
+    if connection == "p2p":
+        (web.wifi.SYS_NET / "p2p-wlan1-0").mkdir()
+    if connection == "usb":
+        (web.wifi.SYS_NET / "wlan1/wireless").mkdir(parents=True)
+        (web.wifi.SYS_NET / "wlan1/operstate").write_text("up\n")
+    if connection in ("bluetooth", "updating"):
+        bluez = Mock(adapter_path="/adapter", objects=AsyncMock(return_value={
+            "/adapter": {}, "/bike": {"org.bluez.Device1": {"Connected": Mock(value=connection == "bluetooth")}}
+        }))
+        web.Bluez.connect.side_effect = None
+        web.Bluez.connect.return_value = bluez
+    with web.UPDATE_LOCK.open("wb") as lock:
+        if connection == "updating":
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        status, response = client("/reboot", data)
+    assert status == (503 if connection == "unavailable" else 409)
+    assert json.loads(response)["error"]
+    web.command.assert_not_called()
+    if connection in ("bluetooth", "updating"):
+        bluez.bus.disconnect.assert_called_once()
+    if connection in ("usb", "p2p"):
+        web.Bluez.connect.assert_not_called()
+
+
+def test_reboot_can_retry_on_failure_and_only_queues_once(client):
+    bluez = Mock(adapter_path="/adapter", objects=AsyncMock(return_value={"/adapter": {}}))
+    web.Bluez.connect.side_effect = None
+    web.Bluez.connect.return_value = bluez
+    data = reboot_data(client)
+    web.command.side_effect = [OSError("unavailable"), ""]
+    assert client("/reboot", data)[0] == 503
+    web.UPDATE_LOCK.touch()
+    assert client("/reboot", data)[0] == 202
+    assert client("/reboot", data)[0] == 409
+    assert client("/api", {"revision": data["revision"], "changes": {"ZOOM": "large"}})[0] == 409
+    assert web.command.call_count == 2
+    web.command.assert_called_with("systemctl", "--no-block", "reboot")
+    assert web.CONFIG.read_text() == CONF
+
+
+def test_web_requests_during_carplay_video_and_keys(client):
+    """Concurrent HTTPS and fake dongle -> decoder -> mySPIN -> fake TFT."""
+    pytest.importorskip("av")
+    from tftpush import session
+    from tftpush.carlinkit import protocol
+    from tftpush.carlinkit.fake_dongle import FakeDongle
+    from tftpush.carplay import CarPlay, CarPlaySettings
+    from tftpush.fake_tft import FakeMySpinTft
+
+    (web.wifi.SYS_NET / "p2p-wlan1-0").mkdir()
+    fake = FakeDongle(phone_after=0.05)
+    cp = CarPlay(CarPlaySettings(width=320, height=80, fps=30, jpeg_max_bytes=12000),
+                 open_transport=lambda: fake)
+    cp.dongle.connect_delay = 0.05
+
+    def use_dashboard():
+        data = reboot_data(client)
+        assert client("/reboot", data)[0] == 409
+        assert client("/errors")[0] == 200
+        assert client("/api", {"revision": data["revision"], "changes": {"ZOOM": "large"}})[0] == 200
+        assert json.loads(client()[1])["settings"]["ZOOM"] == "large"
+
+    async def run():
+        tft = FakeMySpinTft(width=1280, height=480, frames_wanted=16, request_every=0.05,
+                            keys=[(21, 1), (12, 1), (12, 2), (14, 4)], max_frame_bytes=12000)
+        port = await tft.start()
+        tasks = [asyncio.create_task(cp.run())]
+        try:
+            while not cp.live:
+                await asyncio.sleep(0.02)
+            tasks.append(asyncio.create_task(session.Session(cp.source, on_key=cp.on_key).run("127.0.0.1", port)))
+            while not tft.frames:
+                await asyncio.sleep(0.01)
+            await asyncio.to_thread(use_dashboard)
+            assert cp.live and cp.settings.zoom == "normal" and not tft.done.is_set()
+            await tft.done.wait()
+            assert len(tft.frames) == 16 and len(set(tft.frames)) >= 5 and tft.dropped == 0
+            assert [c for c in fake.commands if 100 <= c < 1000] == [
+                protocol.Cmd.LEFT, protocol.Cmd.SELECT_DOWN, protocol.Cmd.SELECT_UP, protocol.Cmd.BACK]
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            tft.close()
+
+    asyncio.run(asyncio.wait_for(run(), 20))
+    assert all(call.args[0] == "journalctl" for call in web.command.call_args_list)

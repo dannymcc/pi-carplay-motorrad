@@ -19,9 +19,9 @@ header {
   border-bottom: 1px solid #e542ab;
 }
 header .wrap, .status, h2, .actions, summary, #refresh { display: flex; align-items: center }
-header .wrap { min-height: clamp(205px, 18vw, 288px); justify-content: space-between }
-h1 { font-size: clamp(20px, 2vw, 30px); color: white; font-style: italic; font-weight: 900; text-shadow: 0 3px 3px black, 0 0 8px black }
-h1 img { display: block; width: clamp(270px, 30vw, 425px); margin: 0 0 -5px -4%; }
+header .wrap { min-height: clamp(100px, 11vw, 152px); justify-content: space-between }
+h1 { line-height: 0 }
+h1 img { width: clamp(196px, 23vw, 304px); margin-left: -4% }
 .status { gap: 10px; font-size: 14px; font-weight: 650; padding: 10px 16px; background: #10081ded; border: 1px solid #f558b2; border-radius: 24px }
 .status svg { color: var(--cyan); width: 20px }
 #version { padding-left: 12px; border-left: 1px solid #614568; color: var(--muted) }
@@ -44,7 +44,15 @@ summary svg { color: var(--cyan); width: 20px }
 summary:after { content: ""; margin: -4px 5px 0 auto; border: solid var(--muted); border-width: 0 2px 2px 0; width: 8px; height: 8px; transform: rotate(45deg) }
 details[open] summary:after { transform: rotate(225deg) }
 details .grid { margin-top: 0 }
-.actions { padding-top: 23px; gap: 18px }
+.actions { padding-top: 20px; gap: 12px; flex-wrap: wrap }
+#notice { flex-basis: 100% }
+#reboot { display: flex; gap: 8px; align-items: center; padding: 12px 18px; font-weight: 650 }
+#reboot svg { width: 18px; height: 18px; color: var(--pink) }
+dialog { color: inherit; background: var(--paper); border: 1px solid var(--border); border-radius: 16px; max-width: min(430px, 92vw); padding: 24px }
+dialog::backdrop { background: #060310cf }
+dialog p { margin: 12px 0 20px; color: var(--muted) }
+dialog .actions { justify-content: flex-end }
+#confirm { color: #15071a; background: var(--pink); font-weight: 750 }
 #notice, .caption, #events { color: var(--muted); font-size: 14px }
 #notice.error { color: #ff99bd }
 #notice.saved { color: var(--cyan) }
@@ -65,23 +73,23 @@ article p { margin-top: 6px; font-size: 15px; color: #f3ecfa }
 .empty:before { content: "✓"; display: block; margin: 0 auto 12px; border-radius: 50%; border: 2px solid; width: 40px; line-height: 40px; font-size: 24px; color: var(--cyan) }
 @media(max-width: 850px) {
   main { grid-template-columns: 1fr; gap: 18px; max-width: 630px; padding-top: 18px }
-  header .wrap { min-height: 180px }
-  header { background-size: 125% 100% }
-  h1 img { width: 245px }
+  header .wrap { min-height: 96px }
+  h1 img { width: 195px }
 }
 @media(max-width: 600px) {
-  header .wrap { flex-direction: column; justify-content: space-between; padding: 10px 0 13px; min-height: 204px }
-  header { background-image: url(/mobile.jpg); background-size: 100% 100% }
-  h1 { text-align: center; font-size: 17px }
-  h1 img { width: 229px; margin: 0 auto -6px }
-  .status { font-size: 12px; padding: 4px 12px; gap: 8px }
+  header .wrap { min-height: clamp(76px, 22vw, 104px) }
+  header { background-image: url(/mobile.jpg) }
+  h1 img { width: 40vw }
+  .status { font-size: 12px; padding: 4px 10px; gap: 6px }
+  .network { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+  #version { padding: 0; border: 0 }
   form, aside { padding: 18px 16px; border-radius: 14px }
   h2 { font-size: 21px }
   .grid { gap: 15px 10px }
   label { font-size: 13px }
   select, input { padding: 9px 6px }
-  .actions { flex-direction: column; gap: 10px; text-align: center; padding-top: 18px }
-  button[type=submit] { width: 100% }
+  .actions { gap: 10px; text-align: center; padding-top: 16px }
+  button[type=submit], #reboot { flex: 1; padding: 12px 6px; justify-content: center; font-size: 14px }
   details .grid { grid-template-columns: 1fr }
 }
 @media(max-width: 365px) { .grid { grid-template-columns: 1fr } }

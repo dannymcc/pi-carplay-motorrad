@@ -99,8 +99,11 @@ La page est accessible uniquement sur le premier profil Wi-Fi. Elle se ferme qua
 moto prend le contrôle de cette interface et revient à la reconnexion au Wi-Fi de la maison.
 
 Réglez la carte, l’apparence, le son, le Bluetooth, les mises à jour, l’horloge et l’alerte
-d’image figée. **Save changes** enregistre les réglages sur la carte. Redémarrez le Pi
-à l’arrêt pour les appliquer. Actualisez les erreurs sans perdre vos modifications.
+d’image figée. **Save changes** enregistre les réglages sans interrompre la session en cours.
+À l’arrêt, déconnectez la moto et choisissez **Reboot Pi**, puis **Reboot now** pour appliquer
+les réglages. La page bloque le redémarrage si elle détecte une liaison avec la moto, un
+appareil Bluetooth connecté ou une mise à jour en cours. Rechargez la page au retour du
+Wi-Fi. Actualisez les erreurs sans perdre vos modifications.
 Les identifiants réseau et les réglages avancés restent dans le fichier texte.
 
 ## Étape 5 : assemblez le boîtier

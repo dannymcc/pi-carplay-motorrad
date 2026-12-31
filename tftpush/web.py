@@ -1,5 +1,7 @@
 """Optional home Wi-Fi settings page. Separate from the Bluetooth and video loops."""
+import asyncio
 import base64
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from functools import lru_cache
 import hmac
@@ -17,12 +19,13 @@ import subprocess
 import tempfile
 import threading
 
-from . import __version__, cards
-from .auto import parse_config
+from . import __version__, cards, wifi
+from .auto import Bluez, parse_config
 from .daynight import parse_location
 
 CONFIG = Path("/boot/firmware/bmw-carplay.txt")
 STATE = Path("/var/lib/tftpush-web")
+UPDATE_LOCK = Path("/var/lib/tftpush/update/lock")
 CHOICES = {
     "ZOOM": ("small", "normal", "large"),
     "SMALL_NAV_VIEW": ("left", "center", "right"),
@@ -184,10 +187,59 @@ def banner(path):
     if path == "/logo.png":
         cards.wordmark("Pi CarPlay", 128).save(out, "PNG")
     elif path == "/mobile.jpg":
-        cards.backdrop(780, 408).save(out, "JPEG", quality=91)
+        cards.backdrop(780, 192).save(out, "JPEG", quality=91)
     else:
-        cards.backdrop(1600, 352).save(out, "JPEG", quality=91)
+        cards.backdrop(1600, 192).save(out, "JPEG", quality=91)
     return out.getvalue()
+
+
+async def bluetooth_idle():
+    # A read-only BlueZ snapshot, only on a confirmed reboot. Never take a radio.
+    bluez = await Bluez.connect()
+    try:
+        objects = await bluez.objects()
+        return bluez.adapter_path in objects and not any(
+            interfaces["org.bluez.Device1"]["Connected"].value
+            for interfaces in objects.values() if "org.bluez.Device1" in interfaces
+        )
+    finally:
+        bluez.bus.disconnect()
+
+
+async def bike_idle(home_iface):
+    # With USB Wi-Fi, home Wi-Fi may still be up during a ride. Some adapters
+    # join the bike on the parent interface without creating a p2p-* device.
+    if any(dev.name.startswith("p2p-") for dev in wifi.SYS_NET.iterdir()):
+        return False
+    for iface in wifi.list_ifaces(wifi.SYS_NET):
+        if iface.name != home_iface:
+            state = (wifi.SYS_NET / iface.name / "operstate").read_text().strip()
+            if state != "down":
+                return False
+    return await asyncio.wait_for(bluetooth_idle(), timeout=3)
+
+
+def request_reboot(home_iface):
+    import fcntl
+
+    try:
+        idle = asyncio.run(bike_idle(home_iface))
+    except Exception:  # A missing adapter or a D-Bus error is not proof of an idle bike.
+        return 503, "Cannot verify the bike is disconnected. Try again later."
+    if not idle:
+        return 409, "Disconnect the bike and Bluetooth devices before rebooting."
+    try:
+        # Hold the updater's lock through the request. The web service cannot
+        # create files in the updater directory on a fresh image.
+        with UPDATE_LOCK.open("rb") if UPDATE_LOCK.exists() else nullcontext() as lock:
+            if lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            command("systemctl", "--no-block", "reboot")
+    except BlockingIOError:
+        return 409, "An update is in progress. Try again later."
+    except (OSError, subprocess.SubprocessError):
+        return 503, "The Pi could not start the reboot. Try again later."
+    return 202, ""
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -248,7 +300,7 @@ class Handler(BaseHTTPRequestHandler):
     do_POST = do_GET
 
     def update(self, host, raw):
-        if (self.path != "/api" or self.headers.get("Origin") != "https://" + host
+        if (self.path not in ("/api", "/reboot") or self.headers.get("Origin") != "https://" + host
                 or self.headers.get_content_type() != "application/json" or "Transfer-Encoding" in self.headers):
             return self.reply(403, {"error": "Use the local settings page."})
         try:
@@ -262,6 +314,16 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(400, {"error": "Invalid settings request."})
         if data.get("revision") != revision(raw):
             raise FileExistsError
+        if self.server.rebooting:
+            return self.reply(409, {"error": "A reboot is already in progress."})
+        if self.path == "/reboot":
+            if data != {"revision": revision(raw), "confirm": "reboot"}:
+                return self.reply(400, {"error": "Reboot confirmation required."})
+            status, error = request_reboot(self.server.home[0])
+            if error:
+                return self.reply(status, {"error": error})
+            self.server.rebooting = True
+            return self.reply(status, {"rebooting": True})
         try:
             result = save(CONFIG, raw, data.get("changes"))
         except ValueError as exc:
@@ -283,6 +345,7 @@ def tls_context(state, ip):
 class WebServer(ThreadingHTTPServer):
     def __init__(self, home, context, port=443):
         self.home = home
+        self.rebooting = False
         self.context = context
         address = str(home[1].ip)
         super().__init__((address, port), Handler)

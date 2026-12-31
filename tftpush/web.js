@@ -2,6 +2,8 @@
 const form = document.querySelector("form");
 const fieldset = form.querySelector("fieldset");
 const saveButton = form.querySelector("button");
+const reboot = document.querySelector("#reboot");
+const dialog = document.querySelector("dialog");
 const notice = document.querySelector("#notice");
 const refresh = document.querySelector("#refresh");
 const events = document.querySelector("#events");
@@ -28,6 +30,7 @@ function update() {
   document.querySelector("#location").hidden = !automatic;
   form.elements.LOCATION.required = automatic;
   saveButton.disabled = Object.keys(changes()).length === 0;
+  reboot.disabled = !saveButton.disabled;
 }
 
 async function load() {
@@ -52,7 +55,7 @@ async function load() {
 
 form.addEventListener("input", () => {
   update();
-  message(saveButton.disabled ? "Settings apply on the next boot." : "Unsaved changes");
+  message(saveButton.disabled ? "Settings apply on the next boot." : "Save your changes before rebooting.");
 });
 form.addEventListener("invalid", e => {
   const section = e.target.closest("details");
@@ -70,12 +73,35 @@ form.addEventListener("submit", async e => {
     });
     revision = data.revision;
     Object.assign(original, edits);
-    message("Saved. Restart the Pi to apply your settings.", "saved");
+    message("Saved. Reboot the Pi to apply your settings.", "saved");
   } catch (error) {
     message(error.message || "Could not save. Check home Wi-Fi and retry.", "error");
   } finally {
     fieldset.disabled = false;
     update();
+  }
+});
+
+reboot.addEventListener("click", () => dialog.showModal());
+document.querySelector("#cancel").addEventListener("click", () => dialog.close());
+document.querySelector("#confirm").addEventListener("click", async () => {
+  dialog.close();
+  if (fieldset.disabled || Object.keys(changes()).length) return;
+  fieldset.disabled = true;
+  message("Checking the bike connection…");
+  try {
+    await request("/reboot", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({revision, confirm: "reboot"})
+    });
+    message("Reboot requested. Reload this page when the Pi reconnects.", "saved");
+  } catch (error) {
+    if (error instanceof TypeError) {
+      message("Connection lost. Wait for the Pi to reconnect, then reload.", "error");
+      return;
+    }
+    fieldset.disabled = false;
+    message(error.message, "error");
   }
 });
 
