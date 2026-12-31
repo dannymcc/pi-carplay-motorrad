@@ -117,6 +117,7 @@ def client(tmp_path, monkeypatch):
     path.write_text(CONF)
     monkeypatch.setattr(web, "CONFIG", path)
     monkeypatch.setattr(web, "command", Mock(return_value=""))
+    monkeypatch.setattr(web.backgrounds, "PHOTO", tmp_path / "background.jpg")
     monkeypatch.setattr(web.web_health, "HWMON", tmp_path / "hwmon")
     monkeypatch.setattr(web.web_health.thermal, "POWER_SAMPLE", tmp_path / "power")
     monkeypatch.setattr(web.web_health.thermal, "THROTTLED_PATH", tmp_path / "firmware")
@@ -231,6 +232,8 @@ def test_web_in_update_package(tmp_path):
             asset = f"tftpush/web.{suffix}"
             assert pkg.extractfile(f"./app/{asset}").read() == (root / asset).read_bytes()
         assert pkg.extractfile("./app/tftpush/web_health.py").read() == (root / "tftpush/web_health.py").read_bytes()
+        for name in ("backgrounds.py", "rides.py"):
+            assert pkg.extractfile("./app/tftpush/" + name).read() == (root / "tftpush" / name).read_bytes()
         units = "./rootfs/etc/systemd/system/"
         assert b"CAP_SYS_TIME" not in pkg.extractfile(units + "tftpush-web.service").read()
         helper = pkg.extractfile(units + "tftpush-clock@.service").read()
@@ -569,3 +572,77 @@ def test_history_failure_does_not_break_settings(client, monkeypatch):
     monkeypatch.setattr("tftpush.rides.snapshot", Mock(return_value=None))
     assert client("/rides")[0] == 503
     assert client("/api")[0] == 200
+
+
+def photo_request(client, colour="red"):
+    from PIL import Image
+    from io import BytesIO
+
+    buf = BytesIO()
+    Image.new("RGB", (1000, 500), colour).save(buf, "JPEG", comment=b"private-location")
+    return dict(revision=json.loads(client()[1])["revision"], changes={"TFT_BACKGROUND": "custom"},
+                photo=base64.b64encode(buf.getvalue()).decode())
+
+
+def test_photo_upload_is_private_idle_and_replaces_one_slot(client, monkeypatch):
+    from tftpush.carplay import CarPlaySettings
+
+    idle = AsyncMock(return_value=False)
+    monkeypatch.setattr(web, "bike_idle", idle)
+    data = photo_request(client)
+    assert client("/photo", data, Authorization="")[0] == 401
+    assert client("/photo", data, Origin="https://another")[0] == 403
+    assert client("/photo", data)[0] == 409
+    assert not web.backgrounds.PHOTO.exists()
+    idle.return_value = True
+    assert client("/photo", data)[0] == 200
+    assert client("/photo", data)[0] == 409
+    assert web.CONFIG.read_text() == CONF + "TFT_BACKGROUND=custom\n"
+    assert b"private-location" not in web.backgrounds.PHOTO.read_bytes()
+    current = CarPlaySettings.from_config(web.parse_config(web.CONFIG.read_text()))
+    assert current.background == web.backgrounds.PHOTO.read_bytes()
+    assert client("/preview/custom", Authorization="")[0] == 401
+    assert client("/preview/custom")[0] == 200
+    replacement = photo_request(client, "blue")
+    assert client("/photo", replacement)[0] == 200
+    assert client("/photo", replacement)[0] == 409
+    assert web.backgrounds.PHOTO.read_bytes() != current.background
+    assert list(web.backgrounds.PHOTO.parent.glob("*.jpg")) == [web.backgrounds.PHOTO]
+
+
+def test_reject_invalid_photos_and_paths(client, monkeypatch):
+    from PIL import Image
+    from io import BytesIO
+
+    monkeypatch.setattr(web, "bike_idle", AsyncMock(return_value=True))
+    data = photo_request(client)
+    invalid = BytesIO()
+    Image.new("RGB", (1921, 64)).save(invalid, "JPEG")
+    assert client("/photo", {}, **{"Content-Length": "750000"})[0] == 400
+    for value in ["not base64", 0, "", base64.b64encode(invalid.getvalue()).decode()]:
+        assert client("/photo", data | {"photo": value})[0] == 400
+    for name in ["custom", "../web.css", "missing", "custom?file=foo"]:
+        assert client("/preview/" + name)[0] == 404
+        assert client("/api", {"revision": data["revision"], "changes": {"TFT_BACKGROUND": name}})[0] == 400
+    assert client("/photo", data | {"changes": {"TFT_BACKGROUND": "custom", "FILE": "x"}})[0] == 400
+    assert web.CONFIG.read_text() == CONF and not web.backgrounds.PHOTO.exists()
+
+
+def test_art_defaults_and_rendering(client):
+    from tftpush import backgrounds, cards
+    from tftpush.carplay import CarPlaySettings
+
+    assert CarPlaySettings.from_config({}).background == "sunset"
+    assert backgrounds.selected("custom") == backgrounds.selected("unknown") == "sunset"
+    for w, h in [(1920, 464), (640, 640)]:
+        card = cards.Card("Connect your iPhone", ("Choose the dongle",))
+        original = cards.render(card, w, h)
+        assert cards.render(card, w, h, b"invalid").tobytes() == original.tobytes()
+        outputs = set()
+        for name in backgrounds.PRESETS:
+            assert client("/preview/" + name)[0] == 200
+            rendered = cards.render(card, w, h, name)
+            assert rendered.size == (w, h)
+            outputs.add(rendered.tobytes())
+        assert len(outputs) == len(backgrounds.PRESETS)
+        assert original.tobytes() in outputs

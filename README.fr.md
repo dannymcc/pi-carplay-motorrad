@@ -123,6 +123,19 @@ Pour l’iPhone et le TFT, le tableau affiche le dernier état signalé depuis l
 du service. **Unknown** indique une mesure indisponible. Actualisez le panneau à la
 demande. Il ne lance aucune recherche d’appareils et n’interroge pas le Pi en continu.
 
+**Ride history** consulte le journal existant à l’ouverture ou à l’actualisation.
+Choisissez un démarrage pour revoir les connexions, les premières images, les pannes de
+l’adaptateur et les alertes de température ou de tension. **Download ride** télécharge
+la chronologie sans ajouter de fichiers sur le Pi. Le tableau lit au plus 1 500 entrées
+récentes et affiche 60 événements par démarrage sur dix démarrages. Une coupure de
+courant ou la rotation du journal peut laisser des lacunes. Si l’heure du Pi est
+incorrecte, utilisez le temps écoulé depuis le démarrage.
+
+**TFT background** change le fond des écrans d’attente. Choisissez un des quatre décors
+ou une photo JPEG, PNG ou WebP. Enregistrez quand la moto est déconnectée et redémarrez
+le Pi. Le navigateur réduit la photo et le Pi conserve un seul JPEG de 512 Kio maximum.
+Réécrire la carte efface la photo. La vidéo CarPlay et le réglage `IMAGE` restent inchangés.
+
 **Download report** enregistre ces mesures dans un fichier texte sur votre téléphone ou
 ordinateur. Les réglages, les adresses des appareils et les journaux bruts en sont exclus.
 Vous pouvez actualiser **Recent errors** séparément sans perdre vos modifications.

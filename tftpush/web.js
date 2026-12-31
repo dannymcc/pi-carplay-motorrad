@@ -10,6 +10,14 @@ const events = document.querySelector("#events");
 const pin = form.elements.TFT_PIN;
 const pinNote = document.querySelector("#pin-note");
 const bluetooth = pin.closest("details");
+const display = document.querySelector("#display");
+const art = form.elements.TFT_BACKGROUND;
+const photo = document.querySelector("#photo");
+const photoNote = document.querySelector("#photo-note");
+const photoHelp = photoNote.textContent;
+const ownPhoto = art.querySelector('[value="custom"]');
+let pendingPhoto = "";
+let hasPhoto = false;
 let original, revision;
 let checking = false;
 let pairingError = false;
@@ -32,7 +40,9 @@ function changes() {
   fields.set("PAIRING", form.elements.PAIRING.value);
   fields.set("TFT_PIN", pin.value);
   fields.set("PAIRING_WINDOW", form.elements.PAIRING_WINDOW.value);
-  return Object.fromEntries([...fields].filter(([key, value]) => original[key] !== value));
+  const edits = Object.fromEntries([...fields].filter(([key, value]) => original[key] !== value));
+  if (pendingPhoto && art.value === "custom") edits.TFT_BACKGROUND = "custom";
+  return edits;
 }
 
 function updatePin() {
@@ -78,6 +88,7 @@ for (const section of form.querySelectorAll("details")) {
       if (other !== section) other.open = false;
     }
     if (section === bluetooth) loadPairings();
+    if (section === display && original) showArt();
   });
 }
 
@@ -94,6 +105,10 @@ async function load() {
   try {
     const data = await request("/api");
     original = data.settings;
+    document.querySelector("#phone-icons").hidden = !data.phoneIcons;
+    form.elements.PHONE_ICONS.disabled = !data.phoneIcons;
+    hasPhoto = Boolean(data.hasPhoto);
+    ownPhoto.disabled = !hasPhoto;
     revision = data.revision;
     document.querySelector("#version").textContent = "v" + data.version;
     for (const [key, value] of Object.entries(original)) {
@@ -106,6 +121,7 @@ async function load() {
     fieldset.disabled = false;
     update();
     if (bluetooth.open) loadPairings();
+    if (display.open) showArt();
   } catch (error) {
     message("Could not load settings. Check your connection and reload.", "error");
   }
@@ -128,12 +144,16 @@ form.addEventListener("submit", async e => {
   fieldset.disabled = true;
   message("Saving…");
   try {
-    const data = await request("/api", {
+    const upload = art.value === "custom" && pendingPhoto;
+    const data = await request(upload ? "/photo" : "/api", {
       method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({revision, changes: edits})
+      body: JSON.stringify({revision, changes: edits, photo: upload || undefined})
     });
     revision = data.revision;
     Object.assign(original, edits);
+    if (upload) hasPhoto = true;
+    resetPhoto();
+    if (display.open) showArt();
     message("Saved. Reboot the Pi to apply your settings.", "saved");
   } catch (error) {
     message(error.message || "Could not save. Check home Wi-Fi and retry.", "error");
@@ -402,3 +422,71 @@ rides.addEventListener("toggle", () => { if (rides.open) loadRides(); });
 picker.addEventListener("change", showRide);
 refreshRides.addEventListener("click", loadRides);
 exportRide.addEventListener("click", () => downloadText(rideReport, "pi-carplay-ride.txt"));
+
+function showArt() {
+  const image = document.querySelector("#art-preview");
+  const canvas = document.querySelector("#photo-preview");
+  const custom = art.value === "custom";
+  canvas.hidden = !(custom && pendingPhoto);
+  image.hidden = !canvas.hidden || (custom && !hasPhoto);
+  if (!image.hidden) image.src = "/preview/" + art.value;
+  photoNote.textContent = custom && !pendingPhoto && !hasPhoto
+    ? "Photo unavailable. Upload a replacement or choose another background." : photoHelp;
+}
+
+function resetPhoto() {
+  pendingPhoto = "";
+  photo.value = "";
+  ownPhoto.disabled = !hasPhoto;
+}
+
+art.addEventListener("change", () => {
+  if (art.value !== "custom") resetPhoto();
+  showArt();
+  update();
+});
+
+photo.addEventListener("change", async () => {
+  const file = photo.files[0];
+  if (!file) return;
+  fieldset.disabled = true;
+  let bitmap;
+  try {
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 20 * 1024 * 1024) {
+      throw Error("Choose a JPEG, PNG or WebP up to 20 MB.");
+    }
+    bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1920 / bitmap.width, 1080 / bitmap.height);
+    const work = document.createElement("canvas");
+    work.width = Math.round(bitmap.width * scale);
+    work.height = Math.round(bitmap.height * scale);
+    if (Math.min(work.width, work.height) < 32) throw Error("Choose a larger image.");
+    work.getContext("2d").drawImage(bitmap, 0, 0, work.width, work.height);
+    let jpeg;
+    for (const quality of [.85, .7, .5]) {
+      jpeg = work.toDataURL("image/jpeg", quality).split(",")[1];
+      if (jpeg.length <= 699048) break;
+    }
+    if (jpeg.length > 699048) throw Error("Try a smaller photo.");
+    const preview = document.querySelector("#photo-preview");
+    const ctx = preview.getContext("2d");
+    const crop = Math.max(preview.width / work.width, preview.height / work.height);
+    const w = work.width * crop, h = work.height * crop;
+    ctx.drawImage(work, (preview.width - w) / 2, (preview.height - h) / 2, w, h);
+    ctx.fillStyle = "rgba(5,6,21,.3)";
+    ctx.fillRect(0, 0, preview.width, preview.height);
+    pendingPhoto = jpeg;
+    ownPhoto.disabled = false;
+    art.value = "custom";
+    showArt();
+    photoNote.textContent = "Preview ready. Disconnect the bike, then save to replace your photo. The Pi keeps one JPEG up to 512 KiB.";
+    message("Save your changes before rebooting.");
+  } catch (error) {
+    photo.value = "";
+    photoNote.textContent = error instanceof DOMException ? "Could not read this photo." : error.message;
+  } finally {
+    if (bitmap) bitmap.close();
+    fieldset.disabled = false;
+    update();
+  }
+});

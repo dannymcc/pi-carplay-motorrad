@@ -209,8 +209,9 @@ def wordmark(product: str, size: int) -> Image.Image:
                          gradient=[(0.0, (255, 245, 150)), (0.5, YELLOW), (1.0, (255, 110, 60))])
 
 
-def render(card: Card, w: int, h: int) -> Image.Image:
-    img = backdrop(w, h).copy()
+def render(card: Card, w: int, h: int, background_name: str | bytes = "sunset") -> Image.Image:
+    from .backgrounds import background
+    img = background(background_name, w, h).copy()
     wide = w / h > 1.6
     unit = h if wide else min(w, h) * 0.62
 

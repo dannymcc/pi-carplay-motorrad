@@ -39,6 +39,9 @@
           <label>CarPlay audio
             <select name="CARPLAY_AUDIO"><option value="on">On</option><option value="off">Off</option></select>
           </label>
+          <label class="both" id="phone-icons" hidden>Estimate missing phone battery and signal
+            <select name="PHONE_ICONS" disabled><option value="off">Off</option><option value="on">From CarPlay icons · Experimental</option></select>
+          </label>
           <label id="location" hidden>Latitude, longitude for sunrise and sunset
             <input name="LOCATION" placeholder="51.51, -0.13" maxlength="48">
           </label>
@@ -70,6 +73,28 @@
             <select name="RTC"><option value="auto">Auto-detect</option><option value="off">Off</option></select>
           </label>
           <label class="both">Frozen picture warning (s)<input name="CARPLAY_STALE" type="number" min="0" max="99999" required></label>
+        </div>
+      </details>
+      <details name="settings" id="display">
+        <summary><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m3 17 5-5 3 3 4-5 6 6"/></svg>TFT background</summary>
+        <div class="grid">
+          <label class="both">Status screen
+            <select name="TFT_BACKGROUND">
+              <option value="sunset">Neon sunset · Original</option>
+              <option value="alpine">Alpine dawn</option>
+              <option value="aurora">Northern lights</option>
+              <option value="midnight">Midnight</option>
+              <option value="custom" disabled>My photo</option>
+            </select>
+          </label>
+          <div class="both" id="art">
+            <img id="art-preview" alt="Wide TFT background preview" hidden>
+            <canvas id="photo-preview" width="768" height="186" hidden></canvas>
+          </div>
+          <label class="both">Upload a photo
+            <input type="file" id="photo" accept="image/jpeg,image/png,image/webp">
+          </label>
+          <p class="both caption" id="photo-note" role="status">Use a landscape JPEG, PNG or WebP. Saving replaces the previous photo. Only the status screens change. Live CarPlay stays untouched.</p>
         </div>
       </details>
       <div class="actions">

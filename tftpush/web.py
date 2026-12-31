@@ -5,6 +5,7 @@ from contextlib import nullcontext
 from datetime import datetime, timezone
 from functools import lru_cache
 import hmac
+import importlib.util
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import ipaddress
@@ -20,7 +21,7 @@ import tempfile
 import threading
 import time
 
-from . import __version__, bt, cards, web_health, wifi
+from . import __version__, backgrounds, bt, cards, web_health, wifi
 from .auto import Bluez, normalise_addr, parse_config
 from .daynight import parse_location
 
@@ -29,6 +30,8 @@ REMEMBERED = Path("/var/lib/tftpush/tft-address")
 STATE = Path("/var/lib/tftpush-web")
 UPDATE_LOCK = Path("/var/lib/tftpush/update/lock")
 CHOICES = {
+    "PHONE_ICONS": ("off", "on"),
+    "TFT_BACKGROUND": (*backgrounds.PRESETS, "custom"),
     "ZOOM": ("small", "normal", "large"),
     "SMALL_NAV_VIEW": ("left", "center", "right"),
     "CARPLAY_NIGHT": ("0", "1", "auto"),
@@ -40,6 +43,7 @@ CHOICES = {
 FIELDS = (*CHOICES, "TFT_PIN", "BT_NAME", "LOCATION", "CARPLAY_STALE", "PAIRING_WINDOW")
 _LOCK = threading.Lock()
 _KEY = secrets.token_bytes(32)
+_photo_revision = b""
 
 
 def command(*args, timeout=5):
@@ -79,6 +83,8 @@ def pin_id(address):
 
 def settings(cfg):
     values = {k: cfg.get(k, "on") for k in FIELDS}
+    values["PHONE_ICONS"] = cfg.get("PHONE_ICONS", "off")
+    values["TFT_BACKGROUND"] = cfg.get("TFT_BACKGROUND", "sunset")
     address = normalise_addr(cfg["TFT_ADDR"])
     values["TFT_PIN"] = pin_id(address) if address and cfg["PAIRING"] == "off" else ""
     return values
@@ -116,7 +122,7 @@ def pin_choices(cfg):
 
 def revision(raw):
     # Bind each form to the exact file it read, including settings outside the form.
-    return hmac.digest(_KEY, raw, "sha256").hex()
+    return hmac.digest(_KEY, _photo_revision + raw, "sha256").hex()
 
 
 def edit(raw, changes):
@@ -183,6 +189,10 @@ def save(path, raw, changes):
     data = edit(raw, changes)
     if raw == data:
         return raw
+    return replace_file(path, raw, data)
+
+
+def replace_file(path, raw, data):
     # Same filesystem so rename works on bootfs. Do not leave credential backups.
     tmp = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
     try:
@@ -190,7 +200,7 @@ def save(path, raw, changes):
             tmp.write(data)
             tmp.flush()
             os.fsync(tmp.fileno())
-        if path.read_bytes() != raw:
+        if (path.read_bytes() if path.exists() else None) != raw:
             raise FileExistsError
         os.replace(tmp.name, path)
         directory = os.open(path.parent, os.O_DIRECTORY)
@@ -201,6 +211,43 @@ def save(path, raw, changes):
     finally:
         Path(tmp.name).unlink(missing_ok=True)
     return data
+
+
+def save_photo(raw, changes, encoded):
+    """Replace the single private photo only after validating the entire request."""
+    global _photo_revision
+    if (not isinstance(encoded, str) or not isinstance(changes, dict)
+            or changes.get("TFT_BACKGROUND") != "custom" or len(json.dumps(changes)) > 4096):
+        raise ValueError("Choose a new TFT photo.")
+    config = edit(raw, changes)
+    try:
+        data = base64.b64decode(encoded, validate=True)
+    except ValueError as exc:
+        raise ValueError("Invalid photo data.") from exc
+    jpeg = backgrounds.normalize(data)
+    path = backgrounds.PHOTO
+    previous = path.read_bytes() if path.exists() else None
+    replace_file(path, previous, jpeg)
+    try:
+        if config != raw:
+            replace_file(CONFIG, raw, config)
+    except OSError:
+        if previous is None:
+            path.unlink(missing_ok=True)
+        else:
+            replace_file(path, jpeg, previous)
+        raise
+    # Replacing a custom photo may leave the text settings unchanged.
+    _photo_revision = secrets.token_bytes(16)
+
+
+def preview(name):
+    choice = backgrounds.selected(name)
+    if name == "custom" and not isinstance(choice, bytes):
+        return None
+    out = io.BytesIO()
+    backgrounds.background(choice, 768, 186).save(out, "JPEG", quality=88)
+    return out.getvalue()
 
 
 def recent_errors(cfg):
@@ -360,7 +407,15 @@ class Handler(BaseHTTPRequestHandler):
                 if self.command == "POST":
                     return self.update(host, raw, received_ns)
             if self.path == "/api":
-                return self.reply(200, dict(settings=settings(cfg), version=__version__, revision=revision(raw)))
+                return self.reply(200, dict(settings=settings(cfg), version=__version__, revision=revision(raw),
+                                            hasPhoto=backgrounds.PHOTO.is_file(),
+                                            phoneIcons=importlib.util.find_spec("tftpush.indicators") is not None))
+            if self.path.startswith("/preview/"):
+                name = self.path.removeprefix("/preview/")
+                data = preview(name) if name in CHOICES["TFT_BACKGROUND"] else None
+                if data is None:
+                    return self.reply(404, {"error": "Unknown background."})
+                return self.reply(200, data, "image/jpeg")
             if self.path == "/pairings":
                 choices = pin_choices(cfg)
                 return self.reply(200, {"tfts": [{"id": key, "suffix": addr[-5:]}
@@ -394,12 +449,13 @@ class Handler(BaseHTTPRequestHandler):
     do_POST = do_GET
 
     def update(self, host, raw, received_ns):
-        if (self.path not in ("/api", "/reboot", "/clock") or self.headers.get("Origin") != "https://" + host
+        if (self.path not in ("/api", "/reboot", "/clock", "/photo") or self.headers.get("Origin") != "https://" + host
                 or self.headers.get_content_type() != "application/json" or "Transfer-Encoding" in self.headers):
             return self.reply(403, {"error": "Use the local settings page."})
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= 4096:
+            limit = 704 * 1024 if self.path == "/photo" else 4096
+            if not 0 < size <= limit:
                 raise ValueError
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
@@ -430,7 +486,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(status, {"error": error})
             return self.reply(200, {"unix_ms": clock_ms()})
         try:
-            result = save(CONFIG, raw, data.get("changes"))
+            changes = data.get("changes")
+            if self.path == "/photo":
+                status, error = run_when_idle(self.server.home[0], lambda: save_photo(raw, changes, data.get("photo")))
+                if error:
+                    return self.reply(status, {"error": error})
+                result = CONFIG.read_bytes()
+            else:
+                if isinstance(changes, dict) and changes.get("TFT_BACKGROUND") == "custom" and not backgrounds.PHOTO.is_file():
+                    raise ValueError("Upload a photo first.")
+                result = save(CONFIG, raw, changes)
         except ValueError as exc:
             return self.reply(400, {"error": str(exc)})
         return self.reply(200, dict(revision=revision(result)))

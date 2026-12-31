@@ -116,6 +116,20 @@ The iPhone and TFT readings reflect the last state reported in the current servi
 Missing readings show **Unknown**. Refresh the panel for a new snapshot. It does not
 scan for devices or continuously poll the Pi.
 
+**Ride history** reads the existing system journal only when opened or refreshed.
+Choose a boot to review connection attempts, first pictures, dongle failures, video
+stalls, overheating and power warnings. **Download ride** saves the selected timeline
+to your browser. No additional recorder or log files run on the Pi. The dashboard reads
+up to 1,500 recent service and kernel warning records and shows up to 60 events per boot
+for ten boots. A boot can include multiple rides. Rotation and sudden power loss can
+leave gaps. Check elapsed times if the clock was wrong before home Wi-Fi connected.
+
+**TFT background** changes the status screens while waiting for CarPlay. Pick Neon
+sunset, Alpine dawn, Northern lights or Midnight, or choose a JPEG, PNG or WebP file.
+Your browser resizes the photo. Save while disconnected from the bike, then reboot.
+The Pi keeps one re-encoded JPEG up to 512 KiB in the private dashboard directory.
+A reflash clears that photo. Live CarPlay and the separate `IMAGE` setting are unchanged.
+
 **Download report** saves those readings as a text file on your phone or computer.
 It excludes settings, device addresses and raw logs. You can refresh **Recent errors**
 separately without losing edits.

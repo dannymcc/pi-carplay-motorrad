@@ -44,7 +44,9 @@ P2P_IFACE=auto
 
 # --- Picture ---
 # A PNG/JPEG copied next to this file, e.g. IMAGE=my.png. Empty: the test card.
+# The CarPlay status screens use TFT_BACKGROUND. Upload custom photos in the dashboard.
 IMAGE=
+TFT_BACKGROUND=sunset
 
 # --- CarPlay ---
 # Size of CarPlay in the small square nav box:
